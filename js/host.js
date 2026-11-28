@@ -119,7 +119,11 @@ async function startHost(code) {
       case 'team': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/tm', ((S.players[m.pid].tm || 0) + 1) % nTeams); break;
       case 'hide': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/hide', S.players[m.pid].hide ? null : true); break;
       case 'kick': Net.set(base + '/players/' + m.pid, null); delete bots[m.pid]; break;
-      case 'bots': for (let k = 0; k < m.n; k++) { const id = 'bot' + Math.random().toString(36).slice(2, 7); Net.set(base + '/players/' + id, { n: '시험' + (Object.keys(bots).length + k + 1), c: 1 + ((Math.random() * 9999) | 0), bot: 1 }); } break;
+      case 'bots': {   // 가상 참가자: 재미있는 이름을 겹치지 않게 골라 준다(다 쓰면 뒤에 숫자)
+        const used = new Set(Object.values(S.players).map(p => p && p.n)), pool = BOT_NAMES.filter(n => !used.has(n)).sort(() => Math.random() - 0.5);
+        for (let k = 0; k < m.n; k++) { const id = 'bot' + Math.random().toString(36).slice(2, 7); let n = pool.pop(); if (!n) { n = BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0]; let q = 2; while (used.has(n + q)) q++; n = n + q; } used.add(n); Net.set(base + '/players/' + id, { n, c: 1 + ((Math.random() * 9999) | 0), bot: 1 }); }
+        break;
+      }
       case 'nobots': Object.keys(bots).forEach(id => Net.set(base + '/players/' + id, null)); bots = {}; break;
       case 'letter': setPub({ letter: String(m.text || '').slice(0, 80) }); break;
     }
@@ -463,3 +467,9 @@ async function startHost(code) {
   requestAnimationFrame(frame);
   window.__host = { S, cmd, getSim: () => sim, gs: () => Gs };   // 자동 시험용
 }
+
+/* 가상 참가자 이름 (6글자 이하) */
+var BOT_NAMES = ['딸기', '바나나', '토마토', '수박', '망고', '귤', '복숭아', '파인애플', '블루베리', '키위', '체리', '멜론', '자몽', '레몬',
+  '호빵맨', '이빨토끼', '떡볶이', '붕어빵', '호떡', '김밥', '라면왕', '감자칩', '초코우유', '고구마', '옥수수', '단무지', '브로콜리',
+  '번개곰', '날쌘다람쥐', '졸린판다', '배고픈하마', '춤추는펭귄', '똑똑한문어', '용감한오리', '수줍은고래', '방귀대장', '왕눈이',
+  '꼬마유령', '구름빵', '마시멜로', '젤리곰', '슬라임', '뽀글이', '감자도리', '찹쌀떡'];
