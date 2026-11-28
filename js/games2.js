@@ -570,7 +570,7 @@ const GAMEDEF = {
   marble: {
     setup(ctx) {
       const ids = ctx.active(), seed = 1 + ((Math.random() * 1e9) | 0);
-      const sim = new Sim2.Marble(ids, { seed, dur: ctx.practice ? 60 : 120, lv: LVOF(ctx), spd: 3 });
+      const sim = new Sim2.Marble(ids, { seed, dur: ctx.practice ? 90 : 300, lv: LVOF(ctx), spd: 2 });   // 2배속, 긴 코스라 최대 5분
       ctx.ask({ type: 'info', label: '내 구슬을 응원해요!' });
       const lottery = ctx.opts.mode === 'lottery', K = Math.max(1, Math.min(ids.length, ctx.opts.k || 3));
       ctx.setPub({ mb: { lottery, K, ord: [] } });
@@ -580,7 +580,12 @@ const GAMEDEF = {
     tick(ctx, g, dt) {
       if (ctx.P().ph !== 'play') return;
       g.sim.step(dt);
-      g.sim.takeEvents().forEach(e => { const win = g.lottery && e.rank <= g.K; ctx.tell(e.id, { k: 'msg', b: win ? `당첨! ${e.rank}번째 골인` : `${e.rank}번째로 골인!`, s: g.lottery ? (win ? '행운의 주인공' : '아쉽지만 다음 기회에') : '', c: (g.lottery ? win : e.rank <= 3) ? 'green' : '' }); ctx.setPub({ mb: { lottery: g.lottery, K: g.K, ord: g.sim.order.slice(0, 10) } }); ctx.beep(e.rank <= 3 ? 990 : 660, 0.06); });
+      g.sim.takeEvents().forEach(e => {
+        if (e.t === 'kick') { this.fx(g, e.x, e.y, '슝!', '#ff5a5f'); ctx.beep(380, 0.12, 'square'); return; }
+        if (e.t === 'warp') { this.fx(g, e.x, e.y, '되돌이!', '#a05cff'); return; }
+        if (e.t === 'lift') { const b = g.sim.b[g.sim.idx[e.id]]; if (b) this.fx(g, b.x, b.y, '엘리베이터!', '#2a9d8f', 22); return; }
+        if (e.t !== 'fin') return;
+        const win = g.lottery && e.rank <= g.K; ctx.tell(e.id, { k: 'msg', b: win ? `당첨! ${e.rank}번째 골인` : `${e.rank}번째로 골인!`, s: g.lottery ? (win ? '행운의 주인공' : '아쉽지만 다음 기회에') : '', c: (g.lottery ? win : e.rank <= 3) ? 'green' : '' }); ctx.setPub({ mb: { lottery: g.lottery, K: g.K, ord: g.sim.order.slice(0, 10) } }); ctx.beep(e.rank <= 3 ? 990 : 660, 0.06); });
       if (g.sim.ph === 'done' || (g.lottery && g.sim.order.length >= g.K)) ctx.done();
     },
     end(ctx, g) {
@@ -589,38 +594,78 @@ const GAMEDEF = {
       rk.forEach(r => { if (!r.done) ctx.tell(r.id, { k: 'msg', b: `${r.rank}등`, s: '결승선 가까이까지 왔어요', c: '' }); });
       return { type: 'solo', title: '구슬 경주 도착 순서', unit: '', rows: rk.map(r => ({ id: r.id, rank: r.rank, v: r.done ? '골인' : '도착 못 함' })) };
     },
+    // 전광판의 큰 화면 위에 잠깐 뜨는 글자(코스 좌표)
+    fx(g, x, y, text, col, sz) { (g.pops = g.pops || []).push({ x, y, text, col, sz: sz || 30, t: performance.now() }); if (g.pops.length > 20) g.pops.shift(); },
     draw(c, S, g) {
       if (!g) return;
-      const sim = g.sim, C = sim.course, CW = Sim2.Marble.CW, FIN = sim.FIN, CH = sim.CH, t = S.t, players = S.players;
+      const sim = g.sim, C = sim.course, CW = Sim2.Marble.CW, FIN = sim.FIN, CH = sim.CH, t = S.t, players = S.players, BR = Sim2.Marble.BR;
       c.fillStyle = '#eaf6ff'; c.fillRect(0, 0, 1600, 900);
       // 카메라: 아직 달리는 구슬 중 앞쪽 무리를 따라간다
       const run = sim.b.filter(b => !b.fin).sort((a, b) => b.y - a.y), tgt = run.length ? run[Math.min(2, run.length - 1)].y - 380 : FIN - 600;
       g.cam += (Math.max(0, Math.min(FIN - 700, tgt)) - g.cam) * 0.22;
       const sc = 0.9, ox = 330, oy = -g.cam * sc;
-      const drawCourse = (s, ox, oy, minimal) => {
+      // 코스 그리기. y0~y1: 그릴 범위(보이는 곳만), minimal: 작은 지도용
+      const drawCourse = (s, ox, oy, minimal, y0, y1) => {
         c.save(); c.translate(ox, oy); c.scale(s, s);
-        c.fillStyle = '#ffffff'; c.fillRect(0, 0, CW, CH); c.fillStyle = '#d7ecff'; for (let y = 0; y < CH; y += 400) c.fillRect(0, y, CW, 200);
-        c.lineCap = 'round'; c.strokeStyle = '#8a5a2b'; c.lineWidth = 14; C.segs.forEach(sg => { c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke(); });
-        C.bumps.forEach(o => { c.fillStyle = o.k === 'bumper' ? '#ff4d6d' : '#5e60ce'; c.beginPath(); c.arc(o.x, o.y, o.r, 0, 7); c.fill(); if (!minimal && o.k === 'bumper') { c.fillStyle = '#fff'; c.beginPath(); c.arc(o.x, o.y, o.r * 0.5, 0, 7); c.fill(); } });
-        C.mills.forEach(m => { c.strokeStyle = '#2a9d8f'; c.lineWidth = 16; sim.millSegs(m).forEach(sg => { c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke(); }); c.fillStyle = '#264653'; c.beginPath(); c.arc(m.x, m.y, 14, 0, 7); c.fill(); });
-        for (let x = 0; x < CW; x += 40) { c.fillStyle = (x / 40) % 2 ? '#222' : '#fff'; c.fillRect(x, FIN, 40, 30); }
+        c.fillStyle = '#ffffff'; c.fillRect(0, y0, CW, y1 - y0); c.fillStyle = '#d7ecff'; for (let y = Math.floor(y0 / 400) * 400; y < y1; y += 400) c.fillRect(0, y, CW, 200);
+        const vis = (a, b) => b >= y0 - 60 && a <= y1 + 60;
+        // 장치 바닥 표시: 엘리베이터·컨베이어·발사대·되돌이 파이프
+        for (const z of C.zones) {
+          if (z.k === 'warp') { if (!vis(z.y - 40, z.y + 40)) continue; c.fillStyle = '#2b2118'; c.beginPath(); c.ellipse(z.x, z.y, z.r * 1.2, z.r * 0.7, 0, 0, 7); c.fill(); c.strokeStyle = '#a05cff'; c.lineWidth = 8; c.stroke(); if (!minimal) { txt(c, '↺ 되돌이', z.x, z.y - 44, 26, '#a05cff', 'center', '#fff'); c.setLineDash([12, 12]); c.strokeStyle = 'rgba(160,92,255,.35)'; c.lineWidth = 5; c.beginPath(); c.moveTo(z.x, z.y); c.lineTo(z.tx, z.ty); c.stroke(); c.setLineDash([]); } continue; }
+          if (!vis(z.y0, z.y1)) continue;
+          if (z.k === 'lift') {
+            c.fillStyle = z.on ? 'rgba(42,157,143,.28)' : 'rgba(42,157,143,.1)'; c.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+            if (!minimal) { for (let y = z.y1 - ((t * (z.on ? 160 : 20)) % 80); y > z.y0; y -= 80) txt(c, '▲', (z.x0 + z.x1) / 2, y, 36, z.on ? '#2a9d8f' : '#9fd6cf'); txt(c, z.on ? '엘리베이터 ▲' : '엘리베이터 (쉬는 중)', (z.x0 + z.x1) / 2, z.y1 + 24, 22, '#2a9d8f', 'center', '#fff'); }
+          } else if (z.k === 'conv') {
+            if (!minimal) for (let x = z.x0 + ((t * 120 * z.dir) % 60 + 60) % 60; x < z.x1; x += 60) txt(c, z.dir > 0 ? '›' : '‹', x, (z.y0 + z.y1) / 2 - 22, 34, '#f4a261');
+          } else if (z.k === 'kick') {
+            const f = z.fire > 0, cx = (z.x0 + z.x1) / 2; rr(c, cx - 70, z.y1 - 26, 140, 28, 10, f ? '#ff5a5f' : '#ffb3b5', '#2b2118', 4);
+            if (!minimal) { c.strokeStyle = '#2b2118'; c.lineWidth = 4; c.beginPath(); for (let k = 0; k < 5; k++) { c.lineTo(cx - 40 + k * 20, z.y1 + (k % 2 ? 10 : 30)); } c.stroke(); txt(c, f ? '슝!!' : '병목 발사대', cx, z.y1 + 54, f ? 40 : 22, '#ff5a5f', 'center', '#fff'); if (f) txt(c, '↑ ↑ ↑', cx, z.y0, 48, '#ff5a5f', 'center', '#fff'); }
+          }
+        }
+        c.lineCap = 'round';
+        for (const sg of C.segs) {
+          if (!vis(Math.min(sg.y1, sg.y2), Math.max(sg.y1, sg.y2))) continue;
+          if (sg.k === 'gate') { c.strokeStyle = sg.open ? 'rgba(230,57,70,.25)' : '#e63946'; c.lineWidth = 14; if (sg.open) c.setLineDash([10, 14]); c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke(); c.setLineDash([]); if (!minimal) txt(c, sg.open ? '문 열림' : '문 닫힘!', (sg.x1 + sg.x2) / 2, sg.y1 + 34, 22, '#e63946', 'center', '#fff'); continue; }
+          if (sg.k === 'slide') continue;
+          c.strokeStyle = sg.k === 'belt' ? '#f4a261' : '#8a5a2b'; c.lineWidth = sg.k === 'belt' ? 18 : 14; c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke();
+        }
+        for (const sg of C.movers) { if (!vis(sg.y1, sg.y1)) continue; c.strokeStyle = '#3d8bff'; c.lineWidth = 18; c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke(); if (!minimal) { c.fillStyle = '#fff'; c.beginPath(); c.arc((sg.x1 + sg.x2) / 2, sg.y1, 6, 0, 7); c.fill(); } }
+        C.bumps.forEach(o => { if (!vis(o.y - o.r, o.y + o.r)) return; c.fillStyle = o.k === 'bumper' ? '#ff4d6d' : '#5e60ce'; c.beginPath(); c.arc(o.x, o.y, o.r, 0, 7); c.fill(); if (!minimal && o.k === 'bumper') { c.fillStyle = '#fff'; c.beginPath(); c.arc(o.x, o.y, o.r * 0.5, 0, 7); c.fill(); } });
+        C.mills.forEach(m => {
+          if (!vis(m.y - m.L, m.y + m.L)) return;
+          c.strokeStyle = m.osc ? '#e76f51' : '#2a9d8f'; c.lineWidth = 16; sim.millSegs(m).forEach(sg => { c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke(); });
+          if (m.osc) { const ex = m.x + Math.cos(m.a) * m.L, ey = m.y + Math.sin(m.a) * m.L; c.fillStyle = '#e76f51'; c.beginPath(); c.arc(ex, ey, 26, 0, 7); c.fill(); c.lineWidth = 5; c.strokeStyle = '#2b2118'; c.stroke(); }
+          c.fillStyle = '#264653'; c.beginPath(); c.arc(m.x, m.y, 14, 0, 7); c.fill();
+        });
+        if (vis(FIN, FIN + 30)) for (let x = 0; x < CW; x += 40) { c.fillStyle = (x / 40) % 2 ? '#222' : '#fff'; c.fillRect(x, FIN, 40, 30); }
         c.lineCap = 'butt'; c.restore();
       };
-      // 왼쪽 전체 지도
-      const ms = 860 / CH; drawCourse(ms, 40, 20, true);
-      sim.b.forEach(b => { const pl = players[b.id]; c.fillStyle = pl ? `hsl(${(pl.c * 47) % 360} 85% 55%)` : '#999'; c.beginPath(); c.arc(40 + b.x * ms, 20 + Math.min(b.y, FIN) * ms, 3, 0, 7); c.fill(); });
-      c.strokeStyle = '#e63946'; c.lineWidth = 3; c.strokeRect(40, 20 + g.cam * ms, CW * ms, 900 / sc * ms);
+      // 왼쪽 전체 지도: 코스가 길어 2~3줄로 나눠 그린다
+      const cols = Math.max(1, Math.min(3, Math.floor(Math.sqrt(280 * CH / 860000)))), ms = 860 * cols / CH, part = CH / cols, cw = CW * ms;
+      if (!g.mini || g.miniKey !== cols + ':' + CH) {   // 작은 지도의 바탕(움직이지 않는 부분)은 한 번만 그려 둔다
+        g.mini = document.createElement('canvas'); g.mini.width = cols * (cw + 12); g.mini.height = 862; g.miniKey = cols + ':' + CH;
+        const m2 = g.mini.getContext('2d'), keep = c; c = m2;
+        for (let k = 0; k < cols; k++) { c.save(); c.beginPath(); c.rect(k * (cw + 12), 0, cw, 862); c.clip(); drawCourse(ms, k * (cw + 12), -k * part * ms + 1, true, k * part, (k + 1) * part); c.restore(); }
+        c = keep;
+      }
+      c.drawImage(g.mini, 40, 20);
+      const mpos = (x, y) => { const k = Math.min(cols - 1, Math.floor(y / part)); return [40 + k * (cw + 12) + x * ms, 20 + (y - k * part) * ms]; };
+      sim.b.forEach(b => { const pl = players[b.id], [mx, my] = mpos(b.x, Math.min(b.y, FIN)); c.fillStyle = pl ? `hsl(${(pl.c * 47) % 360} 85% 55%)` : '#999'; c.beginPath(); c.arc(mx, my, 3, 0, 7); c.fill(); });
+      { const [vx, vy] = mpos(0, g.cam); c.strokeStyle = '#e63946'; c.lineWidth = 3; c.strokeRect(vx, vy, cw, 900 / sc * ms); }
       // 가운데 큰 화면
       c.save(); c.beginPath(); c.rect(ox, 0, CW * sc, 900); c.clip();
-      drawCourse(sc, ox, oy, false);
-      sim.b.forEach(b => { if (b.fin) return; const pl = players[b.id], x = ox + b.x * sc, y = oy + b.y * sc; if (y < -40 || y > 940) return; const hue = pl ? (pl.c * 47) % 360 : 0; c.fillStyle = `hsl(${hue} 85% 60%)`; c.beginPath(); c.arc(x, y, Sim2.Marble.BR * sc, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = `hsl(${hue} 55% 30%)`; c.stroke(); c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(x - 4, y - 4, 4, 0, 7); c.fill(); if (pl) txt(c, nameOf(pl), x, y - 22, 16, '#222', 'center', '#fff'); });
+      drawCourse(sc, ox, oy, false, g.cam - 50, g.cam + 900 / sc + 50);
+      sim.b.forEach(b => { if (b.fin) return; const pl = players[b.id], x = ox + b.x * sc, y = oy + b.y * sc; if (y < -40 || y > 940) return; const hue = pl ? (pl.c * 47) % 360 : 0; c.fillStyle = `hsl(${hue} 85% 60%)`; c.beginPath(); c.arc(x, y, BR * sc, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = `hsl(${hue} 55% 30%)`; c.stroke(); c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(x - 4, y - 4, 4, 0, 7); c.fill(); if (pl) txt(c, nameOf(pl), x, y - 22, 16, '#222', 'center', '#fff'); });
+      const now = performance.now(); g.pops = (g.pops || []).filter(p => now - p.t < 1100);
+      g.pops.forEach(p => { const k = (now - p.t) / 1100; c.globalAlpha = 1 - k * k; txt(c, p.text, ox + p.x * sc, oy + p.y * sc - 20 - k * 50, p.sz, p.col, 'center', '#fff'); c.globalAlpha = 1; });
       c.restore(); c.strokeStyle = '#2b2118'; c.lineWidth = 6; c.strokeRect(ox, 0, CW * sc, 900);
       // 오른쪽 도착 순서
       const P = S.pub, mb = P.mb || {};
       rr(c, 1250, 20, 330, 860, 24, '#fff', '#2b2118', 5);
       txt(c, mb.lottery ? `행운 추첨 · ${mb.K}명` : '도착 순서', 1415, 60, 32, '#e63946');
       (mb.ord || []).forEach((id, k) => { const pl = players[id]; if (!pl) return; const y = 120 + k * 72; drawChar(c, 1300, y, 24, pl.c, { face: 'laugh' }); txt(c, `${k + 1}. ${nameOf(pl)}`, 1340, y, 30, mb.lottery && k < mb.K ? '#e63946' : '#222', 'left'); });
-      if (P.ph === 'play') txt(c, Math.ceil(Math.max(0, sim.left)) + '초', 1415, 840, 34, '#888');
+      if (P.ph === 'play') { const sl = Math.ceil(Math.max(0, sim.left)); txt(c, (sl >= 60 ? ((sl / 60) | 0) + '분 ' + String(sl % 60).padStart(2, '0') + '초' : sl + '초'), 1415, 840, 34, '#888'); }
     }
   },
 
@@ -719,7 +764,7 @@ Object.assign(RULES, {
   zoom: ['사진의 아주 작은 부분부터 보여 줘요', '폰에 답을 적어요 (단서마다 한 번)', '첫 단서 30점, 두 번째 20점, 세 번째 10점', '틀려도 다음 단서에서 다시 도전'],
   ten: ['"준비!!!" 다음에 "시작!!!"이 나오면 세기 시작', '마음속으로 정해진 초를 세고 폰을 한 번 탭', '1판 10초 → 2판 13초 → 3판 15초', '정해진 초에 가장 가까운 사람이 1등'],
   solo: ['주제에 맞는 답을 하나 적어요', '나만 쓴 답이면 +10점', '친구와 겹치면 모두 0점', '띄어쓰기만 다른 답은 같은 답'],
-  marble: ['모두의 구슬이 동시에 떨어져요', '폰으로 조종하지 않아요, 응원만!', '판, 바람개비, 범퍼에 튕기며 내려가요', '먼저 결승선을 통과한 순서대로'],
+  marble: ['모두의 구슬이 동시에 떨어져요 · 폰으로는 응원만!', '엘리베이터 ▲에 타면 위로 끌려 올라가요', '깔때기에 몰리면 병목 발사대가 슝! 되돌이 파이프에 빠지면 다시 위로', '먼저 결승선을 통과한 순서대로 · 최대 5분'],
   diff: ['왼쪽이 원본, 오른쪽이 틀린 그림', '폰에서 확대해 틀린 곳을 터치', '먼저 고친 한 명만 +10점', '아무 데나 막 누르면 잠겨요']
 });
 

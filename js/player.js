@@ -56,21 +56,34 @@ async function startPlayer(code) {
       const inp = el('input', { type: 'text', maxlength: 8, placeholder: '닉네임 (8자까지)' }), err = el('div', { class: 'err' });
       inp.addEventListener('input', () => (err.textContent = ''));
       const go = () => { const n = inp.value.trim(); if (!n) { err.textContent = '닉네임을 먼저 적어 주세요.'; return; } const m = { n }; Net.set(mine, m); res(m); };
-      const pick = id => { const o = all[id]; if (!confirm(`'${o.n}'(으)로 이어서 할까요?\n내 캐릭터가 맞을 때만 눌러 주세요.`)) return; const m = { n: o.n, c: o.c, claim: id }; Net.set(mine, m); res(m); };
+      const pick = id => { const o = all[id]; if (!confirm(`'${o.n}'(으)로 이어서 할까요?\n내 캐릭터가 맞을 때만 눌러 주세요.`)) return; const m = { n: o.n, c: o.c, it: o.it || null, claim: id }; Net.set(mine, m); res(m); };
       const back = away.length ? el('div', { class: 'card' }, [el('div', { class: 'sub', text: '아까 들어왔다가 나갔나요? 내 이름을 누르면 점수 그대로 이어서 해요' }), el('div', { class: 'claim' }, away.map(id => el('button', { class: 'b', text: '↩ ' + all[id].n, onclick: () => pick(id) })))]) : null;
       app.replaceChildren(...[el('div', { class: 'card' }, [el('div', { class: 'big', text: '우리 반 게임 페스티벌' }), el('div', { class: 'sub', text: `${code}번 방에 들어가요` }), inp, err, el('button', { class: 'b pri', text: '새로 입장', onclick: go })]), back].filter(Boolean));
     });
   }
   if (!me.c) {
     await cookieStage(app, '여행 친구가 들어 있는 포춘쿠키');
-    me.c = 1 + ((Math.random() * 99999) | 0);
+    // 쿠키가 깨지면 여행 친구 두 명이 나온다 → 하나를 골라 함께 떠난다 (생김새·들고 있는 물건·운세가 서로 다르다)
+    const c1 = 1 + ((Math.random() * 99999) | 0); let c2 = c1; while (c2 % 60 === c1 % 60) c2 = 1 + ((Math.random() * 99999) | 0);
+    const its = shuffle(ITEM_KEYS).slice(0, 2), cand = [{ c: c1, it: its[0] }, { c: c2, it: its[1] }];
+    const pickd = await new Promise(res => {
+      const cards = cand.map((o, k) => {
+        const cv = el('canvas', { width: 300, height: 340, class: 'pcv' });
+        const box = el('button', { class: 'pcard', onclick: () => res(o) }, [cv, el('div', { class: 'pit', text: ITEMS[o.it].n + (o.c % 12 === 0 ? ' · ✦ 황금' : '') }), el('div', { class: 'pft', text: FORTUNES[o.c % FORTUNES.length] }), el('div', { class: 'b pri sm2', text: '이 친구로!' })]);
+        const c = cv.getContext('2d'); requestAnimationFrame(function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 300, 340); drawChar(c, 135, 190, 78, o.c, { face: 'laugh', item: o.it, bob: -Math.abs(Math.sin(ms / 180 + k * 1.3)) * 18 }); requestAnimationFrame(l); });
+        return box;
+      });
+      app.replaceChildren(el('div', { class: 'stage' }, [el('div', { class: 'big', text: '여행 친구가 두 명 나왔어요!' }), el('div', { class: 'sub', text: '함께 떠날 친구를 한 명 골라요' }), el('div', { class: 'pick2' }, cards)]));
+    });
+    me.c = pickd.c; me.it = pickd.it; CHAR_ITEM[me.c] = me.it;
     const cv = el('canvas', { width: 400, height: 400, class: 'reveal' });
     await new Promise(res => {
-      app.replaceChildren(el('div', { class: 'stage' }, [el('div', { class: 'big', text: me.c % 12 === 0 ? '황금 친구가 나왔어요!' : '내 여행 친구가 나왔어요!' }), cv, el('div', { class: 'slip', text: '오늘의 여행 운세 · ' + FORTUNES[me.c % FORTUNES.length] }), el('button', { class: 'b pri', text: '여행 출발', onclick: res })]));
+      app.replaceChildren(el('div', { class: 'stage' }, [el('div', { class: 'big', text: me.c % 12 === 0 ? '황금 친구와 함께 떠나요!' : '이 친구와 함께 떠나요!' }), cv, el('div', { class: 'slip', text: '오늘의 여행 운세 · ' + FORTUNES[me.c % FORTUNES.length] }), el('button', { class: 'b pri', text: '여행 출발', onclick: res })]));
       const c = cv.getContext('2d'); (function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 400, 400); drawChar(c, 200, 210, 110, me.c, { face: 'laugh', bob: -Math.abs(Math.sin(ms / 180)) * 24, name: me.n }); requestAnimationFrame(l); })(0);
     });
-    Net.set(mine + '/c', me.c);
+    Net.set(mine + '/it', me.it); Net.set(mine + '/c', me.c);
   }
+  if (me.it) CHAR_ITEM[me.c] = me.it;
   Net.set(mine + '/on', true); Net.gone(mine + '/on', false);
 
   /* ── 본 화면 ── */
@@ -106,19 +119,27 @@ async function startPlayer(code) {
 
   Net.on(base + '/pub', v => { const prev = S.pub; S.pub = v || {}; if (prev.gid !== S.pub.gid || prev.scene !== S.pub.scene) { S.disp = {}; S.fallT = {}; lastOx = null; if (S.pub.ph !== 'result') lastRes = null; lastMsg = null; } if (S.pub.ph === 'play' && S.pub.gid === 'ox') lastOx = null; if (S.pub.scene === 'end') showEnd(); });
   // 지렁이: 사탕·가시가 안 바뀌면 빠진 채로 온다 → 앞에 받은 것을 그대로 쓴다
-  Net.on(base + '/st', v => { wormFix(v); if (v && v.w && S.st && S.st.w) { if (!v.ob && S.st.ob) v.ob = S.st.ob; if (!v.mn && S.st.mn) v.mn = S.st.mn; } S.st = v; });
+  // 땅따먹기: 땅을 차지한 순간 선은 바로 사라지지만 새 땅 지도는 조금 늦게 올 수 있다 → 지도가 따라올 때까지 전의 선을 함께 그린다
+  // 받은 상태가 얼마나 늦게 왔는지(보낸 시각과의 차이) 2초치를 모아, 캐릭터를 늦춰 보여 주는 시간을 와이파이 상태에 맞춘다
+  // (거의 늦게 온 만큼 + 0.06초. 그 사이 새 위치가 늦으면 0.08초까지 마지막 속도로 이어 가 멈칫하지 않게)
+  const lag = [];
+  Net.on(base + '/st', v => {
+    S.st = Sim.unpackSt(v, S.st); wormFix(S.st);   // Firebase가 빈 목록을 지워도 지렁이 자료 모양을 맞춘다
+    if (v && v.ts) { lag.push(Net.now() - v.ts); if (lag.length > 16) lag.shift(); if (lag.length >= 4) { const sv = lag.slice().sort((a, b) => a - b), p95 = sv[Math.min(sv.length - 1, Math.floor(sv.length * 0.95))], want = Math.max(120, Math.min(700, p95 + 60)); LERP.DELAY += (want - LERP.DELAY) * (want > LERP.DELAY ? 0.3 : 0.05); } }
+  });   // 줄여서 보낸 상태(땅따먹기 선, 지렁이 몸·사탕 바뀐 것만)를 풀어 쓴다
   Net.on(base + '/grid', v => (S.grid = v));
   Net.on(base + '/img', v => { S.img = v; if (env.diff) env.diff.setImg(v); });
-  Net.on(base + '/players', v => { S.players = v || {}; const m = S.players[uid]; if (m) me = m; else if (joined && S.pub.ban && S.pub.ban[uid]) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '선생님이 이 방에서 내보냈어요' }), el('div', { class: 'sub', text: '이 방에는 다시 들어올 수 없어요. 궁금한 점은 선생님께 말씀드려요.' })])); } else if (joined) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '방에서 나왔어요' }), navLink('다시 들어가기', '?r=' + code, 'b pri')])); } });
+  Net.on(base + '/players', v => { S.players = v || {}; noteItems(S.players); const m = S.players[uid]; if (m) me = m; else if (joined && S.pub.ban && S.pub.ban[uid]) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '선생님이 이 방에서 내보냈어요' }), el('div', { class: 'sub', text: '이 방에는 다시 들어올 수 없어요. 궁금한 점은 선생님께 말씀드려요.' })])); } else if (joined) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '방에서 나왔어요' }), navLink('다시 들어가기', '?r=' + code, 'b pri')])); } });
   Net.on(base + '/sc/' + uid, v => (score.textContent = (v || 0) + '점'));
   Net.on(base + '/pv/' + uid, v => {
     if (!v || v.ts === lastTs) return; lastTs = v.ts;
     if (v.k === 'msg' || (v.k === 'diff' && v.b)) { lastMsg = v; v.rt = performance.now(); if (navigator.vibrate) navigator.vibrate(40); } if (v.k === 'diff' && env.diff) env.diff.mark(v);
     if (v.k === 'ox' && ox && ox.ui && Net.now() - v.ts < 4000) { if (v.r === 'out') oxToast('😵 아쉬워요! 탈락', '응원석에서 친구들을 응원해 주세요'); else oxToast('🎉 정답! 생존', `정답은 ${v.a}`); if (navigator.vibrate) navigator.vibrate(v.r === 'out' ? [80, 60, 80] : 40); }
     if (v.k === 'oxback' && ox && ox.ui) oxToast('💪 부활 성공!', '경기장으로 돌아왔어요');
+    if (v.k === 'oxmsg' && ox && ox.ui && Net.now() - v.ts < 4000) oxToast(v.b, v.s, 1800);
     if (v.k === 'ox') lastOx = v.r; else if (v.k === 'res') lastRes = v; else if (v.k === 'end') { endInfo = v; showEnd(); }
     const TH = THEMES[S.pub.theme] || THEMES.city;
-    const T = { out: '삐익! 움직이다 걸렸어요', fin: `골인! ${v.rank}등`, cut: v.why === 'self' ? '내 선을 밟았어요! 기지에서 다시' : v.why === 'haz' ? TH.haz + '에 닿았어요! 기지에서 다시' : '선이 끊겼어요! 기지에서 다시 출발', block: '방패가 막아 줬어요!', slowed: '눈송이에 맞아 느려졌어요', die: v.out ? '😵 부활 5번을 다 썼어요! 탈락' : (v.why === 'mine' ? '가시에 찔렸어요! 2초 뒤 다시' : '흩어졌어요! 2초 뒤 다시 출발') + (v.life != null ? ` · 남은 부활 ${v.life}번` : ''), crab: '집게! 출발점으로 돌아가요', warp: '🌀 순간 이동!', item: v.it ? ITEM_ICON[v.it][0] + ' ' + ITEM_ICON[v.it][2] + ' 획득!' : '' }[v.k];
+    const T = { out: '삐익! 움직이다 걸렸어요', fin: `골인! ${v.rank}등`, cut: v.why === 'self' ? '내 선을 밟았어요! 기지에서 다시' : v.why === 'haz' ? TH.haz + '에 닿았어요! 기지에서 다시' : '선이 끊겼어요! 기지에서 다시 출발', block: '방패가 막아 줬어요!', slowed: '눈송이에 맞아 느려졌어요', die: v.out ? '😵 부활 5번을 다 썼어요! 탈락' : (v.why === 'mine' ? '가시에 찔렸어요! 2초 뒤 다시' : '흩어졌어요! 2초 뒤 다시 출발') + (v.life != null ? ` · 남은 부활 ${v.life}번` : ''), crab: '집게! 체크포인트로 돌아가요', cp: `🚩 체크포인트 ${v.n} 통과!`, warp: '🌀 순간 이동!', item: v.it ? ITEM_ICON[v.it][0] + ' ' + ITEM_ICON[v.it][2] + ' 획득!' : '' }[v.k];
     if (T && Net.now() - v.ts < 4000) { toast.textContent = T; toast.className = 'on'; toastT = performance.now(); if (navigator.vibrate) navigator.vibrate(60); }
   });
 
@@ -126,11 +147,27 @@ async function startPlayer(code) {
   let jv = { x: 0, y: 0 }, sent = { x: 0, y: 0 }, pid = null, org = null;
   const setKnob = () => (knob.style.transform = `translate(${jv.x * 55}px,${jv.y * 55}px)`);
   joy.addEventListener('pointerdown', e => { pid = e.pointerId; joy.setPointerCapture(pid); const r = joy.getBoundingClientRect(); org = { x: e.clientX, y: e.clientY }; jbase.style.left = e.clientX - r.left + 'px'; jbase.style.top = e.clientY - r.top + 'px'; jbase.classList.add('on'); e.preventDefault(); });
-  joy.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; let x = (e.clientX - org.x) / 55, y = (e.clientY - org.y) / 55; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } jv = { x, y }; setKnob(); e.preventDefault(); });
-  const up = e => { if (e.pointerId !== pid) return; pid = null; jv = { x: 0, y: 0 }; setKnob(); jbase.classList.remove('on'); };
+  joy.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; let x = (e.clientX - org.x) / 55, y = (e.clientY - org.y) / 55; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } jv = { x, y }; setKnob(); sendJoy(false); e.preventDefault(); });
+  const up = e => { if (e.pointerId !== pid) return; pid = null; jv = { x: 0, y: 0 }; setKnob(); jbase.classList.remove('on'); sendJoy(true); };
   joy.addEventListener('pointerup', up); joy.addEventListener('pointercancel', up);
   joy.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
-  setInterval(() => { const x = +jv.x.toFixed(2), y = +jv.y.toFixed(2); if (x !== sent.x || y !== sent.y) { sent = { x, y }; Net.set(base + '/in/' + uid, sent); } }, 80);
+  // 보내기: 손가락이 움직이면 바로(최대 1초 20번), 방향 16가지 × 세기 3단계로 정리해 같은 값은 다시 보내지 않는다
+  let sentAt = 0;
+  const quant = () => { const m = Math.hypot(jv.x, jv.y); if (m < 0.15) return { x: 0, y: 0 }; const a = Math.round(Math.atan2(jv.y, jv.x) / (Math.PI / 8)) * (Math.PI / 8), g = m < 0.45 ? 0.4 : m < 0.8 ? 0.7 : 1; return { x: +(Math.cos(a) * g).toFixed(2), y: +(Math.sin(a) * g).toFixed(2) }; };
+  const sendJoy = force => { const q = quant(); if (q.x === sent.x && q.y === sent.y) return; const now = performance.now(); if (!force && now - sentAt < 50) return; sentAt = now; sent = q; Net.set(base + '/in/' + uid, q); };
+  setInterval(() => sendJoy(true), 100);
+
+  /* 이모션: 화면 가운데 내 캐릭터를 누르면 10가지 중 하나(바로 전과 다른 것)를 한다. 교실 화면의 내 캐릭터도 같이 움직인다 */
+  let myEmo = null, emoBox = null;
+  function emote() {
+    let i; do { i = (Math.random() * EMOTES.length) | 0; } while (myEmo && i === myEmo.i && EMOTES.length > 1);
+    myEmo = { i, t: Net.now() }; Net.set(mine + '/emo', myEmo); if (navigator.vibrate) navigator.vibrate(25);
+  }
+  env.emote = emote; env.emo = () => myEmo;
+  pv.addEventListener('pointerdown', e => {
+    if (!emoBox) return; const r = pv.getBoundingClientRect(), k = pv.width / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
+    if (Math.hypot(x - emoBox.x, y - emoBox.y) < emoBox.r) emote();
+  });
 
   /* ── 체육 OX 서바이벌: 원본 폰 화면(문제 칸·조이스틱·이모지·부활 미션)을 3D 쿼터뷰 위에 올린다 ── */
   const pmid = $('#pmid', app);
@@ -143,14 +180,15 @@ async function startPlayer(code) {
     const viewBtn = el('button', { class: 'chip', text: '📺 TV', onclick: () => { ox.tv = !ox.tv; viewBtn.textContent = ox.tv ? '📱 내 시점' : '📺 TV'; } });
     const pal = el('div', { id: 'emojiPal', class: 'hidden' }, OX3D.EMOJIS.map((e, i) => el('button', { text: e, onclick: () => { env.send({ k: 'emo', i }); pal.classList.add('hidden'); } })));
     const emo = el('button', { id: 'emojiBtn', text: '😊', onclick: () => pal.classList.toggle('hidden') });
+    const hBtn = el('button', { id: 'heartBtn', class: 'hidden', text: '💗', onclick: () => { env.send({ k: 'heart' }); hBtn.classList.remove('pop'); void hBtn.offsetWidth; hBtn.classList.add('pop'); if (navigator.vibrate) navigator.vibrate(20); } });
     const rvBtn = el('button', { id: 'reviveBtn', class: 'hidden', onclick: () => startRevive() });
     const cheer = el('div', { id: 'cheerTag', class: 'hidden' }), toastEl = el('div', { id: 'oxtoast' });
     const rvProg = el('span'), rvBody = el('div', { class: 'mbody' });
     const rv = el('div', { id: 'revive', class: 'overlay hidden' }, [el('div', { class: 'modal', style: 'width:min(460px,100%)' }, [el('div', { class: 'mhead' }, ['💪 부활 미션 ', el('span', { class: 'sp' }), rvProg]), rvBody])]);
     const sw = el('div', { class: 'swatches' }), shirt = el('div', { id: 'oxshirt' }, [el('b', { text: '옷 색깔 고르기' }), sw]);
     const msg3 = el('div', { id: 'ox3msg', class: 'hidden' });
-    ox.ui = { root: el('div', { id: 'oxui' }, [el('div', { id: 'topbar' }, [stat, el('span', { class: 'sp' }), viewBtn]), el('div', { id: 'qbar' }, [qnum, qtext, qtimer]), el('div', { id: 'qhint', text: '⭕ 왼쪽 파란 칸 · ❌ 오른쪽 빨간 칸' }), shirt, msg3, emo, pal, rvBtn, cheer, toastEl, rv]),
-      qnum, qtext, qtimer, stat, rvBtn, cheer, toast: toastEl, rv, rvProg, rvBody, sw, shirt, pal, msg3 };
+    ox.ui = { root: el('div', { id: 'oxui' }, [el('div', { id: 'topbar' }, [stat, el('span', { class: 'sp' }), viewBtn]), el('div', { id: 'qbar' }, [qnum, qtext, qtimer]), el('div', { id: 'qhint', text: '⭕ 왼쪽 파란 칸 · ❌ 오른쪽 빨간 칸' }), shirt, msg3, emo, hBtn, pal, rvBtn, cheer, toastEl, rv]),
+      qnum, qtext, qtimer, stat, rvBtn, hBtn, cheer, toast: toastEl, rv, rvProg, rvBody, sw, shirt, pal, msg3 };
     return ox.ui;
   }
   // 부활 미션 (원본 startRevive와 같음): 5문제 중 3개 이상이면 다음 문제 때 복귀. 채점은 교실 화면이 다시 한다.
@@ -190,7 +228,13 @@ async function startPlayer(code) {
     const canRv = !!my && !!(my[2] & 4) && !ox.rvOn && P.ph !== 'result', alive = !my || !!(my[2] & 1), pend = !!my && !!(my[2] & 2);
     U.rvBtn.classList.toggle('hidden', !canRv);
     if (canRv) U.rvBtn.textContent = '💪 부활 미션 도전!';
-    U.cheer.classList.toggle('hidden', alive); U.cheer.textContent = pend ? '✅ 부활 확정! 다음 문제에 경기장으로 돌아가요' : '📣 응원석에서 친구들을 응원해요!';
+    // 탈락했을 때: 하트 버튼과 놀거리 기록(별·풍선·예측 포인트), 예측석에 서 있으면 무엇을 예측 중인지
+    U.hBtn.classList.toggle('hidden', alive || P.ph === 'result');
+    const G = st.g || {}, need = G.need || 2, PAD = Sim.OX.W.PADS, mx = my ? my[0] / 100 : 0, mz = my ? my[1] / 100 : 0;
+    const pad = ['O', 'X'].find(k => mx >= PAD[k].x0 && mx <= PAD[k].x1 && mz >= PAD[k].z0 && mz <= PAD[k].z1);
+    const line1 = pend ? '✅ 부활 확정! 다음 문제에 경기장으로 돌아가요' : P.ph === 'play' && pad ? `🎯 지금 ${pad === 'O' ? '⭕' : '❌'} 예측 중! 마감 때까지 그 자리에` : '📣 별·풍선을 찾고, 문제가 나오면 응원석 ⭕/❌ 예측석에 서요';
+    const ct = `${line1}\n⭐ ${my ? my[7] || 0 : 0}  🎈 ${my ? my[9] || 0 : 0}  🎯 예측 ${my ? my[8] || 0 : 0}/${need}  · 💗로 생존자 응원`;
+    U.cheer.classList.toggle('hidden', alive); if (U.cheer.textContent !== ct) U.cheer.textContent = ct;
     // 옷 색깔(원본 입장 화면의 8색): 게임 시작 전 안내 화면에서 고른다
     const curSh = me.sh != null ? me.sh : (me.c || 0) % 8, shKey = curSh + ':' + P.ph;
     U.shirt.classList.toggle('hidden', P.ph !== 'intro');
@@ -201,18 +245,18 @@ async function startPlayer(code) {
     if (endShown || S.pub.scene !== 'end' || !endInfo) return; endShown = true; overlay.classList.remove('hidden');
     cookieStage(overlay, '행운의 편지가 든 포춘쿠키').then(() => {
       const st = endInfo.st || {}, L = [];
-      if (st.fall) L.push(`바닥이 ${st.fall}번 갈라져도 다시 돌아온 너,`); if (st.oxout) L.push(`OX에서 탈락해도 응원석에서 끝까지 친구들을 응원한 너,`); if (st.revive) L.push(`부활 미션을 ${st.revive}번 성공하고 다시 달려 나온 너,`); if (st.out) L.push(`술래에게 ${st.out}번 걸리고도 다시 달린 너,`); if (st.die) L.push(`지렁이가 ${st.die}번 흩어져도 다시 출발한 너,`); if (st.cut) L.push('선이 끊겨도 다시 그리러 나간 너,'); if (st.fin) L.push(`결승선을 ${st.fin}번 통과한 너,`); if (st.mole) L.push(`두더지를 ${st.mole}마리나 잡은 날쌘 너,`); if (st.fix) L.push(`그림 ${st.fix}곳을 고쳐 준 꼼꼼한 너,`);
+      if (st.fall) L.push(`바닥이 ${st.fall}번 갈라져도 다시 돌아온 너,`); if (st.oxout) L.push(`OX에서 탈락해도 응원석에서 끝까지 친구들을 응원한 너,`); if (st.revive) L.push(`부활 미션을 ${st.revive}번 성공하고 다시 달려 나온 너,`); if (st.out) L.push(`술래에게 ${st.out}번 걸리고도 다시 달린 너,`); if (st.die) L.push(`지렁이가 ${st.die}번 흩어져도 다시 출발한 너,`); if (st.cut) L.push('선이 끊겨도 다시 그리러 나간 너,'); if (st.fin) L.push(`결승선을 ${st.fin}번 통과한 너,`); if (st.star) L.push(`응원석에서 별을 ${st.star}개 모아 친구들을 응원한 너,`); if (st.pred) L.push(`정답 예측을 ${st.pred}번 맞힌 눈치 백단 너,`); if (st.heartIn) L.push(`친구들에게 하트를 ${st.heartIn}개나 받은 너,`); if (st.heartOut) L.push(`살아남은 친구에게 하트를 ${st.heartOut}번 날려 준 너,`); if (st.mole) L.push(`두더지를 ${st.mole}마리나 잡은 날쌘 너,`); if (st.fix) L.push(`그림 ${st.fix}곳을 고쳐 준 꼼꼼한 너,`);
       L.push(KIND_LINES[me.c % KIND_LINES.length]); L.push(KIND_LINES[(me.c + 3) % KIND_LINES.length]);
       overlay.replaceChildren(el('div', { class: 'letter' }, [el('div', { class: 'lt', text: `${me.n}에게 온 행운의 편지` }), ...L.map(t => el('p', { text: t })), S.pub.letter ? el('p', { class: 'tl', text: '선생님의 한마디: ' + S.pub.letter }) : null, el('div', { class: 'mission', text: '이 편지를 옆 친구에게 소리 내어 읽어 주면 행운이 두 배가 돼요.' })]));
     });
   }
 
-  const VIEW = { maze: 300, terr: 560, worm: 720 };
+  const VIEW = { maze: 300, terr: 560, worm: 720 }; let miniTerr = null, miniRev = -1, miniAt = 0;
   let frameErr = 0;
   function frame(ms) { try { frameBody(ms); } catch (e) { console.error(e); if (!frameErr++) setTimeout(() => { throw e; }); requestAnimationFrame(frame); } }
   function frameBody(ms) {
-    S.t = ms / 1000; const P = S.pub, g = GAMES[P.gid], st = S.st || {}, t = S.t;
-    const w = pv.clientWidth, hgt = pv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    S.t = ms / 1000; const P = S.pub, g = GAMES[P.gid], st = S.st || {}, t = S.t; LERP.frame++; LERP.ts = st.ts || null; LERP.now = Net.now(); LERP.me = uid;
+    const w = pv.clientWidth, hgt = pv.clientHeight, dpr = Math.min(1.5, devicePixelRatio || 1);   // 폰 화면 해상도는 1.5배까지만(그리는 양을 줄여 끊김 방지)
     if (pv.width !== Math.round(w * dpr) || pv.height !== Math.round(hgt * dpr)) { pv.width = Math.round(w * dpr); pv.height = Math.round(hgt * dpr); }
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pv.width, pv.height);
     if (toastT && ms - toastT > 2200) { toast.className = ''; toastT = 0; }
@@ -236,19 +280,22 @@ async function startPlayer(code) {
     const ptxt = P.scene === 'game' || P.scene === 'fly' ? (g ? g.icon + ' ' + g.place : '') : P.scene === 'end' ? '🏫 교실' : '', pk = ptxt + (P.lv || '') + P.scene;
     if (place.dataset.k !== pk) { place.dataset.k = pk; place.replaceChildren(ptxt, (P.scene === 'game' || P.scene === 'fly') && P.lv ? el('span', { class: 'lvb', style: 'background:' + LVCOL[P.lv], text: LVNAME[P.lv] }) : ''); }
     let B = '', U = '', cls = '';
-    const view = P.scene === 'game' && VIEW[P.gid] && S.st && (P.ph !== 'intro' || P.gid === 'worm');   // 사탕 나라는 출발 전에도 내 위치를 보여 준다
+    const view = P.scene === 'game' && VIEW[P.gid] && S.st && (P.ph !== 'intro' || P.gid === 'worm'); emoBox = null;   // 사탕 나라는 출발 전에도 내 위치를 보여 준다
     if (view) {
       let mx = cam.x, my = cam.y;
       let ck = 0.25;
       if (P.gid === 'worm') {   // 내 지렁이 머리(부드럽게 미끄러지는 자리)를 화면 가운데에 둔다 → 바닥이 뚝뚝 끊기지 않고 흘러간다
         const wm = st.w && st.w[uid], sm = wormSync(S)[uid];
         if (sm && sm.path) { mx = sm.hx; my = sm.hy; ck = Math.hypot(mx - cam.x, my - cam.y) > 400 ? 1 : 0.45; } else if (wm && wm[2] && wm[2].length) { mx = wm[2][0]; my = wm[2][1]; }
+      } else if (st.p && st.p[uid] && (P.gid === 'maze' || P.gid === 'terr')) {   // 이번 장면의 부드러운 내 위치를 먼저 계산해 카메라를 정확히 맞춘다(그리기도 같은 값을 쓴다)
+        const d = lerpTo(S.disp, uid, st.p[uid][0], st.p[uid][1]); mx = d.x; my = d.y; ck = 1;
       } else if (st.p && st.p[uid]) { mx = st.p[uid][0]; my = st.p[uid][1]; }
       cam.x += (mx - cam.x) * ck; cam.y += (my - cam.y) * ck;
       const sc = pv.width / VIEW[P.gid];
       c.fillStyle = P.gid === 'maze' ? '#1e7fd6' : P.gid === 'worm' ? '#ff8fc7' : '#222'; c.fillRect(0, 0, pv.width, pv.height);
       c.setTransform(sc, 0, 0, sc, pv.width / 2 - cam.x * sc, pv.height / 2 - cam.y * sc);
-      if (P.gid === 'maze') drawMaze(c, S); else if (P.gid === 'terr') drawTerr(c, S); else drawWorm(c, S);
+      const hw = pv.width / sc / 2, hh = pv.height / sc / 2; VIEWBOX = { x0: cam.x - hw, x1: cam.x + hw, y0: cam.y - hh, y1: cam.y + hh };   // 화면 밖은 그리지 않는다
+      try { if (P.gid === 'maze') drawMaze(c, S); else if (P.gid === 'terr') drawTerr(c, S); else drawWorm(c, S); } finally { VIEWBOX = null; }
       if (P.gid === 'worm') {   // 내 지렁이 표시: 출발 전·다시 나타난 직후에는 크게 깜빡이는 동그라미, 오른쪽 위에는 전체 지도
         const ws = st.w || {}, mw = ws[uid];
         if (mw) { if (S.wDead && !mw[1]) S.wRing = t + 2.5; S.wDead = !!mw[1]; }
@@ -260,9 +307,10 @@ async function startPlayer(code) {
         if (mw && !mw[1] && mw[2] && mw[2].length) { const bl = Math.floor(t * 4) % 2 || !ring; c.fillStyle = bl ? '#e63946' : '#fff'; c.strokeStyle = '#fff'; c.lineWidth = 2 * dpr; c.beginPath(); c.arc(ox + mw[2][0] * k, oy + mw[2][1] * k, 5 * dpr, 0, 7); c.fill(); c.stroke(); }
         c.strokeStyle = '#ffd400'; c.lineWidth = 1.5 * dpr; c.strokeRect(ox + (cam.x - VIEW.worm / 2) * k, oy + (cam.y - pv.height / sc / 2) * k, VIEW.worm * k, pv.height / sc * k);
       }
-      if (P.gid === 'terr' && S.board) {   // 작은 전체 지도: 내 위치와 우리 팀 땅
+      if (P.gid === 'terr' && S.board && pv.width > 40) {   // (화면 폭이 0인 순간엔 건너뜀) 작은 전체 지도: 내 위치와 우리 팀 땅. 판이 바뀔 때만(최대 1초 2번) 작게 다시 그려 둔다
         const mw = pv.width * 0.34, mh = mw * Sim.Terr.TH / Sim.Terr.TW, mx = pv.width - mw - 8 * dpr, my = 8 * dpr;
-        c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 0.92; c.drawImage(S.board, mx, my, mw, mh); c.globalAlpha = 1;
+        if (!miniTerr || miniTerr.width !== Math.round(mw) || (miniRev !== S.boardRev && performance.now() - miniAt > 500)) { miniTerr = miniTerr && miniTerr.width === Math.round(mw) ? miniTerr : document.createElement('canvas'); miniTerr.width = Math.round(mw); miniTerr.height = Math.round(mh); miniTerr.getContext('2d').drawImage(S.board, 0, 0, miniTerr.width, miniTerr.height); miniRev = S.boardRev; miniAt = performance.now(); }
+        c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 0.92; c.drawImage(miniTerr, mx, my, mw, mh); c.globalAlpha = 1;
         c.lineWidth = 2 * dpr; c.strokeStyle = '#fff'; c.strokeRect(mx, my, mw, mh);
         const k = mw / Sim.Terr.TW; c.strokeStyle = '#ffd400'; c.strokeRect(mx + (cam.x - VIEW.terr / 2) * k, my + (cam.y - pv.height / sc / 2) * k, VIEW.terr * k, pv.height / sc * k);
         c.fillStyle = '#e63946'; c.beginPath(); c.arc(mx + cam.x * k, my + cam.y * k, 4 * dpr, 0, 7); c.fill();
@@ -271,11 +319,14 @@ async function startPlayer(code) {
       const hatBy = { ox: 'band', red: 'gym', maze: 'explorer', terr: P.theme && THEMES[P.theme] ? THEMES[P.theme].hat : 'city' }[P.scene === 'game' || P.scene === 'fly' ? P.gid : ''] || (P.scene === 'end' ? 'party' : null);
       const s = Math.min(pv.width, pv.height) * 0.26;
       const jm = Math.hypot(jv.x, jv.y);
-      drawChar(c, pv.width / 2, pv.height / 2, s, me.c, { hat: hatBy, face: P.scene === 'end' || lastOx === 'right' ? 'laugh' : lastOx === 'fell' ? 'shock' : 'smile', cheer: P.scene === 'end' || lastOx === 'right', walk: jm, dir: jm > 0.15 ? Math.atan2(jv.y, jv.x) : null, bob: jm > 0.15 ? 0 : -Math.abs(Math.sin(t * 3)) * s * 0.15, team: P.gid === 'terr' && P.scene === 'game' && me.tm != null ? me.tm : null });
+      const co = { hat: hatBy, face: P.scene === 'end' || lastOx === 'right' ? 'laugh' : lastOx === 'fell' ? 'shock' : 'smile', cheer: P.scene === 'end' || lastOx === 'right', walk: jm, dir: jm > 0.15 ? Math.atan2(jv.y, jv.x) : null, bob: jm > 0.15 ? 0 : -Math.abs(Math.sin(t * 3)) * s * 0.15, team: P.gid === 'terr' && P.scene === 'game' && me.tm != null ? me.tm : null };
+      emoBox = { x: pv.width / 2, y: pv.height / 2, r: s * 1.5 };
+      if (emoteOn(myEmo, Net.now())) { co.bob = 0; co.walk = 0; drawEmote(c, pv.width / 2, pv.height / 2, s, me.c, co, myEmo.i, (Net.now() - myEmo.t) / 1000 / EMOTE_DUR); }
+      else drawChar(c, pv.width / 2, pv.height / 2, s, me.c, co);
     }
     const tsOn = P.scene === 'lobby' && P.tsel && P.tsel.on; tpick.classList.toggle('hidden', !tsOn); if (tsOn) drawTpick(P.tsel);
-    if (P.scene === 'lobby') { B = tsOn ? '' : '입장 완료!'; U = tsOn ? '' : '교실 화면에서 내 캐릭터를 찾아보세요'; }
-    else if (P.scene === 'map') { B = '다음 여행지는?'; U = '선생님이 지도를 보고 있어요'; }
+    if (P.scene === 'lobby') { B = tsOn ? '' : '입장 완료!'; U = tsOn ? '' : '내 캐릭터를 톡 눌러 봐요!'; }
+    else if (P.scene === 'map') { B = '다음 여행지는?'; U = '선생님이 지도를 보고 있어요 · 캐릭터를 눌러 봐요'; }
     else if (P.scene === 'fly') { B = g ? `${g.place}(으)로 날아가는 중` : ''; U = '열기구 꽉 잡아요'; }
     else if (P.scene === 'end') { B = '여행 끝!'; U = '교실에 돌아왔어요'; }
     else if (P.scene === 'game') {
@@ -300,7 +351,7 @@ async function startPlayer(code) {
         else if (my[2] === 'fin') { B = `골인! ${my[3]}등`; cls = 'green'; }
         else if (P.ph === 'play') { if (st.it === 'look') { B = '멈춰!!'; U = '손을 떼요'; cls = 'red'; } else { B = '지금이야!'; U = '오른쪽으로 밀어요'; cls = 'green'; } }
         else { B = `${P.round}판 끝`; U = '다음 판을 기다려요'; }
-      } else if (P.gid === 'maze') { if (my && my[2] === 'fin') { B = `보물 발견! ${my[3]}등`; cls = 'green'; } else { U = `출구는 오른쪽 끝${(st.cr || []).length ? ' · 게 조심' : ''} · 남은 ${Math.ceil(st.left || 0)}초`; } }
+      } else if (P.gid === 'maze') { if (my && my[2] === 'fin') { B = `보물 발견! ${my[3]}등`; cls = 'green'; } else { U = `출구는 오른쪽 끝 · 🚩 ${my ? my[5] || 0 : 0}/2${(st.cr || []).length ? ' · 게 조심' : ''} · 남은 ${Math.ceil(st.left || 0)}초`; } }
       else if (P.gid === 'terr') { if (my) { const fx = []; if (my[3] > 0) fx.push(`⚡ 번개 ${my[3]}초`); if (my[4] > 0) fx.push(`🛡 방패 ${my[4]}초`); if (my[5] > 0) fx.push(`❄ 느려짐 ${my[5]}초`); const T = TEAM[my[2]], stars = (st.lm || []).filter(o => o === my[2]).length; U = `${T.s} ${T.n}팀 ${(st.pc || [])[my[2]] || 0}%${stars ? ' ★' + stars : ''} · 남은 ${Math.ceil(st.left || 0)}초` + (fx.length ? ' · ' + fx.join(' ') : ''); } }
       else if (P.gid === 'worm') { const ws = st.w || {}, mw = ws[uid]; if (mw) { const lf = mw[3] != null ? mw[3] : 5; if (mw[1] === 2) { B = '탈락!'; U = '부활 5번을 다 썼어요 · 큰 화면에서 친구들을 응원해요'; cls = 'red'; } else if (mw[1]) { B = '흩어졌어요!'; U = `2초 뒤 다시 출발 · 남은 부활 ${lf}번`; } else if (P.ph === 'intro' || P.ph === 'count') { B = '빨간 동그라미가 내 지렁이!'; U = '오른쪽 위 작은 지도에서 내 위치를 확인해요'; } else { const rank = 1 + Object.keys(ws).filter(i => ws[i][0] > mw[0]).length; U = `길이 ${mw[0]} · ${rank}등 · ❤ 부활 ${lf}번 · 남은 ${Math.ceil(st.left || 0)}초`; } } }
       if (P.paused) { B = '잠깐 멈춤'; U = ''; }

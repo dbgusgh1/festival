@@ -60,7 +60,11 @@ function renderAsk(root, a, env) {
   const cv = el('canvas', { class: 'acv', width: 300, height: 300 });
   root.replaceChildren(cv, el('div', { class: 'alab', text: a.label || '' }));
   const c = cv.getContext('2d');
-  (function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 300, 300); if (env.marble) { c.fillStyle = `hsl(${(env.c * 47) % 360} 85% 60%)`; c.beginPath(); c.arc(150, 150, 120, 0, 7); c.fill(); c.lineWidth = 8; c.strokeStyle = '#2b2118'; c.stroke(); } drawChar(c, 150, 160, env.marble ? 70 : 90, env.c, { face: 'smile', hat: env.hat, bob: -Math.abs(Math.sin(ms / 250)) * 12, name: env.marble ? env.name : null }); requestAnimationFrame(l); })(0);
+  cv.onpointerdown = () => env.emote && env.emote();   // 기다리는 동안 내 캐릭터를 누르면 이모션
+  requestAnimationFrame(function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 300, 300); if (env.marble) { c.fillStyle = `hsl(${(env.c * 47) % 360} 85% 60%)`; c.beginPath(); c.arc(150, 150, 120, 0, 7); c.fill(); c.lineWidth = 8; c.strokeStyle = '#2b2118'; c.stroke(); }
+    const s = env.marble ? 70 : 90, co = { face: 'smile', hat: env.hat, bob: -Math.abs(Math.sin(ms / 250)) * 12, name: env.marble ? env.name : null }, em = env.emo && env.emo();
+    if (emoteOn(em, Net.now())) { co.bob = 0; co.emoName = false; drawEmote(c, 150, 170, s * 0.85, env.c, co, em.i, (Net.now() - em.t) / 1000 / EMOTE_DUR); } else drawChar(c, 150, 160, s, env.c, co);
+    requestAnimationFrame(l); });
 }
 
 /* 틀린 그림 폰 화면: 끌어서 이동, 두 손가락·버튼으로 1~10배 확대, 터치하면 붓 동그라미 */

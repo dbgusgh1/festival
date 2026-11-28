@@ -22,14 +22,15 @@ function buildControl(root, ctx) {
   const pr = el('input', { type: 'checkbox', onchange: e => (o.practice = e.target.checked) });
   const kIn = el('input', { type: 'number', min: 1, max: 50, value: 3, class: 'num', onchange: e => (o.k = Math.max(1, parseInt(e.target.value, 10) || 1)) });
   const lvBtns = [1, 2, 3].map(v => el('button', { class: 'lvbtn lv' + v + (o.lv === v ? ' on' : ''), text: ['', '하 · 쉽게', '중 · 보통', '상 · 어렵게'][v], onclick: () => { o.lv = v; lvBtns.forEach((b, k) => b.classList.toggle('on', k + 1 === v)); } }));
-  const dest = el('div', { class: 'cblk' }, [h('난이도와 여행지 고르기 (누르면 바로 날아가요)'),
+  const bRestart = btn('🔄 지금 게임 다시하기 (아래에서 고른 난이도·설정으로)', () => send({ t: 'restart', o: Object.assign({}, o) }), 'warn');
+  const dest = el('div', { class: 'cblk' }, [h('난이도와 여행지 고르기 (누르면 바로 날아가요)'), bRestart,
     el('div', { class: 'lvrow' }, [el('span', { text: '난이도' }), ...lvBtns]),
     grid]);
   const more = el('div', { class: 'cblk' }, [h('세부 설정 (필요할 때만)'),
     el('div', { class: 'opts' }, [lab('연습판', pr),
       lab('문제 출처', sel('src', [['default', '기본 문제'], ['mine', '내 문제'], ['shared', '공용 창고'], ['mix', '모두 섞어서']])),
       lab('문제·판 수', sel('n', [[0, '게임 기본값'], [1, '1'], [3, '3'], [5, '5'], [8, '8'], [10, '10'], [15, '15'], [20, '20']])),
-      lab('OX 제한 시간', sel('time', [[0, '난이도대로'], [5, '5초'], [7, '7초'], [10, '10초'], [15, '15초'], [20, '20초'], [30, '30초'], [60, '60초']])),
+      lab('OX 제한 시간', sel('time', [[0, '기본 15초'], [5, '5초'], [7, '7초'], [10, '10초'], [15, '15초'], [20, '20초'], [30, '30초'], [60, '60초']])),
       lab('OX 부활 횟수', sel('rev', [[0, '0회'], [1, '1회'], [2, '2회'], [3, '3회'], [4, '4회'], [5, '5회']])),
       lab('술래', sel('auto', [['true', '자동'], ['false', '선생님이 직접']])),
       lab('미로 모양', sel('tight', [[0, '보통 (돌아가는 길 있음)'], [1, '꽉 막힌 미로 (막다른 길만)']])),
@@ -61,7 +62,7 @@ function buildControl(root, ctx) {
   const letter = el('input', { type: 'text', maxlength: 80, placeholder: '예: 한 학기 동안 고마웠어' });
   const fin = el('div', { class: 'cblk' }, [h('마무리'), lab('편지 끝에 붙일 한마디', letter), el('div', { class: 'row' }, [btn('한마디 저장', () => send({ t: 'letter', text: letter.value })), btn('행사 마치기 (교실로 돌아오기)', () => send({ t: 'finish' }), 'pri')])]);
   const test = el('div', { class: 'cblk' }, [h('시험용 (실제 학생이 아닌 가상 참가자)'), el('div', { class: 'row' }, [btn('가상 참가자 10명 넣기', () => send({ t: 'bots', n: 10 })), btn('가상 참가자 지우기', () => send({ t: 'nobots' }))])]);
-  root.replaceChildren(status, lobby, people, dest, game, fin, more, test);
+  root.replaceChildren(status, lobby, game, people, dest, fin, more, test);
   const show = (n, v) => (n.style.display = v ? '' : 'none');
   const teamPick = (id, tm) => {
     const n = Math.max(2, (S.pub.tsel && S.pub.tsel.n) || o.nteams || 4), s2 = el('select', { class: 'tm', onchange: e => send({ t: 'team', pid: id, tm: e.target.value === '' ? null : +e.target.value }) });
@@ -93,7 +94,7 @@ function buildControl(root, ctx) {
     const P = S.pub || {}, ids = Object.keys(S.players || {}).filter(id => S.players[id] && S.players[id].c);
     const g = GAMES[P.gid], where = { lobby: '입장 대기', map: '지도에서 여행지 고르는 중', fly: '이동 중', game: g ? g.place + ' · ' + g.name + (P.lv ? ' · 난이도 ' + LVNAME[P.lv] : '') : '', end: '행사 마침' }[P.scene] || '';
     status.textContent = `방 ${ctx.code} · ${ids.length}명 · ${where}` + (P.practice && P.scene === 'game' ? ' · 연습판' : '');
-    show(lobby, P.scene === 'lobby'); show(dest, P.scene === 'map' || (P.scene === 'game' && P.ph === 'result') || P.scene === 'end');
+    show(lobby, P.scene === 'lobby'); show(dest, P.scene === 'map' || P.scene === 'game' || P.scene === 'end'); show(bRestart, P.scene === 'game' && !!GAMES[P.gid]);
     show(game, P.scene === 'game'); show(fin, P.scene !== 'lobby'); show(more, P.scene === 'map' || P.scene === 'lobby' || (P.scene === 'game' && P.ph === 'result') || P.scene === 'end');
     const ts = P.tsel || {}; if (ts.on && ts.n && document.activeElement !== nSel && String(ts.n) !== nSel.value) { o.nteams = ts.n; nSel.value = String(ts.n); }
     bTsel.textContent = ts.on ? '👥 모둠 편성 ON (끄기)' : '👥 모둠 편성 OFF (켜기)'; bTsel.className = 'b' + (ts.on ? ' pri' : '');

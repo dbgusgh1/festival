@@ -24,7 +24,7 @@ async function startHost(code) {
   FX.on = true;
   const LVOF = o => (o.lv === 1 || o.lv === 3 ? o.lv : 2);
   let netIn = {}, scores = {}, stats = {}, gp = {}, sim = null, paused = false, qs = [], qi = -1, opts = {}, round = 0, rounds = 1;
-  let prevPlace = null, flyT0 = 0, bots = {}, lastGv = 0, pubAcc = 0, timer = null, autoTimer = null;
+  let prevPlace = null, flyT0 = 0, bots = {}, lastGv = 0, pubAcc = 0, timer = null, autoTimer = null, gridDirty = false, gridSent = 0;
   let G = null, Gs = null, gtimers = [], evSeen = {}, store = {}, shared = {}, nTeams = 4, botAcc = 0, history = [];
   const uid = Net.uid();
   const t0 = Net.now();
@@ -69,7 +69,7 @@ async function startHost(code) {
     void me;
   }
   Net.on(base + '/players', v => {
-    S.players = v || {};
+    S.players = v || {}; noteItems(S.players);
     if (S.pub.ban) for (const id in S.players) if (S.pub.ban[id]) { delete S.players[id]; Net.set(base + '/players/' + id, null); }   // 강퇴한 학생이 다시 들어오면 바로 지운다
     for (const id in S.players) if (S.players[id] && S.players[id].claim) claim(id, S.players[id].claim);
     setTimeout(tselPush, 0);
@@ -77,20 +77,19 @@ async function startHost(code) {
     if (sim && S.pub.scene === 'game' && sim.add) active().forEach(id => { if (S.pub.gid === 'terr') { if (!sim.p[id]) sim.add(id, teamOf(id) % Math.min(4, nTeams)); } else sim.add(id); });
     checkAuto(); ctl.update();
   });
-  Net.on(base + '/in', v => (netIn = v || {}));
+  Net.onChild(base + '/in', (k, v) => { if (v == null) delete netIn[k]; else netIn[k] = v; });
   Net.on(base + '/meta/ctl', v => (ctlSeen = v || 0));
   Net.on(base + '/cmd', v => { if (v && v.ts > t0) cmd(v); });
   Net.on('teachers/' + uid + '/q', v => (store = v || {}));
   Net.on('shared', v => (shared = v || {}));
   Net.get('teachers/' + uid + '/rooms/' + code).then(v => (history = (v && v.games) || []));
   // 학생 폰의 입력(터치·답). 지금 받고 있는 질문(ask.key)에 대한 새 입력만 게임에 넘긴다.
-  Net.on(base + '/ev', v => {
-    v = v || {};
-    for (const pid in v) {
-      const e = v[pid]; if (!e || e.n === evSeen[pid]) continue;
+  Net.onChild(base + '/ev', (pid, e) => {
+    {
+      if (!e || e.n === evSeen[pid]) return;
       evSeen[pid] = e.n;
-      if (sim && S.pub.scene === 'game' && S.pub.gid === 'ox' && S.players[pid]) { oxEv(pid, e); continue; }
-      if (!G || !Gs || S.pub.scene !== 'game' || !S.pub.ask || e.q !== S.pub.ask.key || !S.players[pid]) continue;
+      if (sim && S.pub.scene === 'game' && S.pub.gid === 'ox' && S.players[pid]) { oxEv(pid, e); return; }
+      if (!G || !Gs || S.pub.scene !== 'game' || !S.pub.ask || e.q !== S.pub.ask.key || !S.players[pid]) return;
       try { G.onEv(ctx, Gs, pid, e); } catch (err) { console.error(err); }
     }
   });
@@ -115,6 +114,9 @@ async function startHost(code) {
         break;
       case 'look': if (sim && P.gid === 'red') sim.toggle(); break;
       case 'end': if (P.scene === 'game' && P.ph !== 'result' && (P.ph !== 'intro' || G)) { if (sim && (P.ph === 'play')) { if (P.gid === 'terr') sim.list.forEach(pl => sim.clearTrail(pl)); } result(); } break;
+      case 'restart':   // 지금 여행지의 게임을 처음(안내 화면)부터 다시. 날아가는 장면 없이 바로
+        if (P.scene === 'game' && GAMES[P.gid]) { clearTimeout(timer); hush(); clearG(); sim = null; S.st = null; paused = false; opts = m.o || opts; FX.clear(); setPub({ paused: false, res: null, practice: !!opts.practice }); setup(P.gid); }
+        break;
       case 'map': clearTimeout(timer); hush(); clearG(); sim = null; paused = false; setPub({ scene: 'map', ph: null, q: null, res: null, paused: false }); break;
       case 'finish': finish(); break;
       case 'teams': nTeams = Math.max(2, Math.min(6, +m.n || nTeams)); shuffleTeams(); tselPush(); break;
@@ -180,7 +182,7 @@ async function startHost(code) {
       sim = new Sim.Terr(ids, tm, { seed, theme, lv, nt: Math.min(4, nTeams), dur: pr ? 45 : (opts.dur || 150), practice: pr }); nt = sim.nt;
     } else if (gid === 'worm') sim = new Sim.Worm(ids, { seed, lv, dur: pr ? 40 : (opts.dur || 90), collide: opts.collide !== false });
     S.board = null; pushState(true); prevPlace = gid;
-    setPub({ scene: 'game', gid, ph: 'intro', seed, theme, nt, mz, lv, round: 0, rounds, qdur: gid === 'ox' && +opts.time ? +opts.time : [0, 15, 10, 7][lv], rdur: 40, manual: gid === 'red' && opts.auto === false, collide: opts.collide !== false });
+    setPub({ scene: 'game', gid, ph: 'intro', seed, theme, nt, mz, lv, round: 0, rounds, qdur: gid === 'ox' && +opts.time ? +opts.time : 15, rdur: 40, manual: gid === 'red' && opts.auto === false, collide: opts.collide !== false });
   }
   function countdown() {
     setPub({ ph: 'count', t: Net.now() + 3500 });
@@ -211,6 +213,7 @@ async function startHost(code) {
   // 학생 폰에서 온 OX 입력: 이모지, 옷 색, 부활 미션(문제 번호와 답을 받아 교실 화면이 채점)
   function oxEv(pid, e) {
     if (e.k === 'emo') sim.emoji(pid, Math.max(0, Math.min(8, e.i | 0)));
+    else if (e.k === 'heart') sim.heart(pid);
     else if (e.k === 'rvs') sim.reviveStart(pid);
     else if (e.k === 'rv') {
       const idx = [...new Set((e.qs || []).map(n => n | 0))].filter(n => n >= 0 && n < OX_REVIVE_BANK.length).slice(0, 5);
@@ -268,10 +271,14 @@ async function startHost(code) {
       const b = bots[id]; b.t -= dt;
       if (gid === 'ox') {
         const p = sim.p[id]; if (!p) continue; const o = oxBots[id] = oxBots[id] || {};
-        if (!p.alive && !p.auto) { if (!o.st || Math.random() < dt * 0.3) o.st = { x: -15 + Math.random() * 30, z: 9.6 + Math.random() * 3.4 }; o.tg = o.st; if (Math.random() < dt * 0.12) sim.emoji(id, [0, 5, 1, 8][(Math.random() * 4) | 0]); }
+        if (!p.alive && !p.auto) {
+          if (sim.ph === 'q' && o.pq !== sim.qNo && Math.random() < dt * 0.6) { o.pq = sim.qNo; if (Math.random() < 0.6) { const P = Sim.OX.W.PADS[Math.random() < 0.5 ? 'O' : 'X']; o.st = { x: P.x0 + 1 + Math.random() * (P.x1 - P.x0 - 2), z: P.z0 + 0.8 + Math.random() * (P.z1 - P.z0 - 1.6) }; } }
+          else if (!o.st || (sim.ph !== 'q' && Math.random() < dt * 0.15)) o.st = sim.roamPt();
+          o.tg = o.st; if (Math.random() < dt * 0.12) sim.emoji(id, [0, 5, 1, 8][(Math.random() * 4) | 0]); if (Math.random() < dt * 0.1) sim.heart(id);
+        }
         else if (p.alive && sim.ph !== 'q' && (!o.tg || Math.random() < dt * 0.3)) o.tg = { x: -13 + Math.random() * 26, z: -11 + Math.random() * 17 };
         if (o.wait > 0) { o.wait -= dt; b.x = b.y = 0; }
-        else if (o.tg) { const dx = o.tg.x - p.x, dz = o.tg.z - p.z, d = Math.hypot(dx, dz); if (d < 0.4) { b.x = b.y = 0; if (sim.ph !== 'q') o.tg = null; } else { const k = p.alive ? 0.85 : 0.4; b.x = dx / d * k; b.y = dz / d * k; } }
+        else if (o.tg) { const dx = o.tg.x - p.x, dz = o.tg.z - p.z, d = Math.hypot(dx, dz); if (d < 0.4) { b.x = b.y = 0; if (sim.ph !== 'q') o.tg = null; } else { const k = p.alive ? 0.85 : 0.7; b.x = dx / d * k; b.y = dz / d * k; } }
         else b.x = b.y = 0;
       }
       else if (gid === 'red') { if (sim.it === 'look') { if (!b.slow) { b.slow = 1; b.t = Math.random() < 0.85 ? 0.15 : 1; } if (b.t <= 0) { b.x = 0; b.y = 0; } } else { b.slow = 0; b.x = 1; b.y = Math.sin(S.t + id.length) * 0.2; } }
@@ -282,12 +289,13 @@ async function startHost(code) {
   }
   function oxShirts() { for (const id in sim.p) { const pl = S.players[id]; sim.p[id].sh = pl ? (pl.sh != null ? pl.sh | 0 : (pl.c || 0) % 8) : 0; } }
   // 폰으로 보내는 상태: 지렁이처럼 무거운 게임은 가벼운 판(netSnap)을 보낸다. 새로 들어온 폰을 위해 가끔은 전체를 보낸다
-  let netFull = 0;
-  const netSt = () => (sim && sim.netSnap && (netFull = (netFull + 1) % 24) ? sim.netSnap() : S.st);
+  const netSt = () => (sim && sim.netSnap ? sim.netSnap() : S.st);   // 땅따먹기·지렁이는 폰용으로 줄인 상태를 보낸다
   function pushState(force) {
     if (!sim) { if (force) Net.set(base + '/st', S.st); return; }
     S.st = sim.snap();
-    if (S.pub.gid === 'terr' && sim.gridVer !== lastGv) { lastGv = sim.gridVer; S.grid = { v: lastGv, s: sim.gridStr() }; Net.set(base + '/grid', S.grid); }
+    // 땅 주인 지도: 교실 화면은 바로 쓰고, 폰에는 최대 1초에 2.5번만 보낸다
+    if (S.pub.gid === 'terr' && sim.gridVer !== lastGv) { lastGv = sim.gridVer; S.grid = { v: lastGv, s: sim.gridStr() }; gridDirty = true; }
+    if (gridDirty && force) { gridDirty = false; gridSent = performance.now(); Net.set(base + '/grid', S.grid); if (sim && sim.capBuf) sim.capBuf.length = 0; }
     if (force) Net.set(base + '/st', S.st);
   }
   /* ── 판정 루프: 1초에 20번 계산, 학생 폰으로는 1초에 8번 보낸다 ── */
@@ -308,18 +316,18 @@ async function startHost(code) {
     const all = Object.assign({}, netIn, botInputs(dt));
     for (let rest = dt; rest > 0.0001; rest -= 0.05) sim.step(Math.min(0.05, rest), all);
     pushState(false);
-    pubAcc += dt; if (pubAcc >= 0.125) { pubAcc = 0; Net.set(base + '/st', netSt()); }
+    pubAcc += dt; if (pubAcc >= 0.125) { pubAcc = Math.min(0.125, pubAcc - 0.125); if (gridDirty && performance.now() - gridSent > 400) { gridDirty = false; gridSent = performance.now(); Net.set(base + '/grid', S.grid); if (sim && sim.capBuf) sim.capBuf.length = 0; } const o = netSt(); o.ts = Net.now(); Net.set(base + '/st', o); }   // 땅 지도는 상태와 같은 순간에(땅이 늦게 나타나지 않게)   // 고른 간격(1초 8번) + 보낸 시각
     const gid = P.gid;
     if (gid === 'red' && P.ph === 'play' && sim.it !== redIt) {
       redIt = sim.it;
-      if (redIt === 'back') redSing(sim.itDur);
+      if (redIt === 'back') redSing(sim.itDur, sim.pat);
       else if (redIt === 'look') { hush(); beep(988, 0.12, 'square'); setTimeout(() => beep(740, 0.2, 'square'), 140); }
       else if (redIt === 'peek') beep(620, 0.08, 'triangle');
     }
     const W3 = 2 / 3, pos = id => { const p = S.st && S.st.p && S.st.p[id]; return !p ? [800, 450] : gid === 'maze' ? [MAZE_BOX.x + p[0] * MAZE_BOX.s, MAZE_BOX.y + p[1] * MAZE_BOX.s] : [p[0], p[1]]; };
     (sim.takeEvents && gid !== 'ox' ? sim.takeEvents() : []).forEach(e => {
-      if (gid === 'red') { const [x, y] = pos(e.id); if (e.t === 'out') { stat(e.id, 'out'); tell(e.id, { k: 'out' }); sweep(1400, 160, 0.35); (S.shots = S.shots || []).push({ x, y, t: S.t }); FX.pop(x, y - 50, '찍!', '#2f8cff', 34); FX.shake(6); } else { gp[e.id] = (gp[e.id] || 0) + 1; stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(x, y, 10); FX.pop(x, y - 60, e.rank + '등!', '#27b56a', 40); } }
-      else if (gid === 'maze') { if (e.t === 'crab') { stat(e.id, 'crab'); tell(e.id, { k: 'crab' }); FX.pop(e.x, e.y - 30, '집게!', '#e63946', 30); FX.burst(e.x, e.y, 10, ['#ff4d3d', '#fff']); beep(220, 0.15, 'square'); } else { stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(1560, sim.m.exit[1] * sim.T, 12); } }
+      if (gid === 'red') { const [x, y] = pos(e.id); if (e.t === 'out') { stat(e.id, 'out'); tell(e.id, { k: 'out' }); sweep(1400, 160, 0.35); (S.shots = S.shots || []).push({ x, y, t: S.t }); FX.pop(x, y - 50, '찌릿!', '#e63946', 34); FX.shake(6); } else { gp[e.id] = (gp[e.id] || 0) + 1; stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(x, y, 10); FX.pop(x, y - 60, e.rank + '등!', '#27b56a', 40); } }
+      else if (gid === 'maze') { if (e.t === 'cp') { tell(e.id, { k: 'cp', n: e.n }); FX.pop(MAZE_BOX.x + e.x * MAZE_BOX.s, MAZE_BOX.y + e.y * MAZE_BOX.s - 20, '🚩' + e.n, '#27b56a', 26); beep(760, 0.08); } else if (e.t === 'crab') { stat(e.id, 'crab'); tell(e.id, { k: 'crab' }); FX.pop(e.x, e.y - 30, '집게!', '#e63946', 30); FX.burst(e.x, e.y, 10, ['#ff4d3d', '#fff']); beep(220, 0.15, 'square'); } else { stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(1560, sim.m.exit[1] * sim.T, 12); } }
       else if (gid === 'terr') {
         if (e.t === 'cut') { stat(e.id, 'cut'); tell(e.id, { k: 'cut', why: e.why }); FX.burst(...terrToScreen(e.x, e.y), 16, [TEAM[(sim.p[e.id] || {}).tm || 0].c, '#fff']); FX.pop(terrToScreen(e.x, e.y)[0], terrToScreen(e.x, e.y)[1] - 30, e.why === 'self' ? '앗, 내 선!' : e.why === 'haz' ? THEMES[S.pub.theme].haz + '!' : '싹둑!', '#e63946', 30); FX.shake(5); beep(160, 0.2, 'sawtooth'); }
         else if (e.t === 'block') { tell(e.id, { k: 'block' }); FX.ring(...terrToScreen(e.x, e.y), '#7fd3ff', 50); }
@@ -336,7 +344,14 @@ async function startHost(code) {
       oxShirts();
       if (sim.ph === 'closing' && P.ph === 'play') { pushState(true); setPub({ ph: 'closed', can: null }); beep(140, 0.5, 'sawtooth'); }
       else if (sim.ph === 'judge' && P.ph === 'closed') reveal();
-      sim.takeEvents().forEach(e => { if (e.t === 'back') tell(e.id, { k: 'oxback' }); });
+      sim.takeEvents().forEach(e => {
+        if (e.t === 'back') tell(e.id, { k: 'oxback' });
+        else if (e.t === 'star') stat(e.id, 'star');
+        else if (e.t === 'pop') { stat(e.id, 'pop'); tell(e.id, { k: 'oxmsg', b: '🎈 펑!', s: '응원 게이지 +2' }); beep(900, 0.05); }
+        else if (e.t === 'boom') { FX.confetti(170); beep(660, 0.1); setTimeout(() => beep(990, 0.18), 120); active().forEach(id => tell(id, { k: 'oxmsg', b: '🎆 응원 게이지 가득!', s: '탈락한 친구들의 응원으로 폭죽이 팡팡!' })); }
+        else if (e.t === 'pred') { if (e.ok) stat(e.id, 'pred'); tell(e.id, e.ok ? { k: 'oxmsg', b: e.back ? '🎯 예측 성공! 부활 확정' : `🎯 예측 성공! (${e.rp}/${Sim.OX.W.FUN.PRED_NEED})`, s: e.back ? '다음 문제에 경기장으로 돌아가요' : `${Sim.OX.W.FUN.PRED_NEED}번 맞히면 경기장으로 돌아가요` } : { k: 'oxmsg', b: '🎯 예측이 빗나갔어요', s: '다음 문제에 다시 도전!' }); }
+        else if (e.t === 'heart') { stat(e.to, 'heartIn'); stat(e.id, 'heartOut'); tell(e.to, { k: 'oxmsg', b: `💗 ${ctx.name(e.id)}의 하트!`, s: '응원을 받았어요' }); }
+      });
     }
     else if (gid === 'red' && sim.ph === 'done') { hush(); redIt = null; pushState(true); setPub({ ph: 'roundend' }); }
     else if (sim.ph === 'done') result();
@@ -366,17 +381,25 @@ async function startHost(code) {
     botEv(id, e) { const now = Net.now(); try { G.onEv(ctx, Gs, id, Object.assign({ at: now, ct: now, n: Math.random(), q: S.pub.ask && S.pub.ask.key }, e)); } catch (err) { console.error(err); } }
   };
 
-  /* 무궁화 꽃: 로봇이 등을 보이면 "무궁화 꽃이 피었습니다"를 소리 내어 읽는다(브라우저 한국어 음성).
+  /* 무궁화 꽃: 장승이 등을 보이면 "무궁화 꽃이 피었습니다"를 소리 내어 읽는다(브라우저 한국어 음성).
      한국어 음성이 없는 컴퓨터는 11음 멜로디로 대신한다. 소리는 교실 화면(전광판) 컴퓨터에서만 난다. */
   let redIt = null;
   const koVoice = () => { try { return speechSynthesis.getVoices().find(v => /^ko/i.test(v.lang)) || null; } catch (e) { return null; } };
   try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) { }
   const hush = () => { try { speechSynthesis.cancel(); } catch (e) { } };
-  function redSing(dur) {
-    const v = koVoice();
-    if (v) { try { hush(); const u = new SpeechSynthesisUtterance('무궁화 꽃이 피었습니다'); u.lang = 'ko-KR'; u.voice = v; u.rate = Math.max(0.8, Math.min(2.4, 2.1 / Math.max(0.5, dur))); u.pitch = 1.15; u.volume = 1; speechSynthesis.speak(u); return; } catch (e) { } }
-    const notes = [523, 523, 587, 659, 587, 523, 494, 523, 587, 523, 440], step = dur * 1000 / (notes.length + 0.5);
-    notes.forEach((f, k) => setTimeout(() => { if (sim && sim.it === 'back' && S.pub.gid === 'red') beep(f, Math.min(0.18, step / 1000 * 0.8), 'triangle'); }, k * step));
+  // 노래 속도(pat)마다 끊어 읽기: [읽을 말, 시작 시점(노래 길이에 대한 비율), 빠르기]
+  const RED_SAY = {
+    n: [['무궁화 꽃이 피었습니다', 0, 0]],
+    s: [['무구웅', 0, 0.9], ['화아 꽃이이', 0.34, 1.0], ['피었습니닷!', 0.74, 2.0]],
+    f: [['무궁화꽃이피었따!', 0, 2.6]]
+  };
+  function redSing(dur, pat) {
+    const v = koVoice(), ok = () => sim && sim.it === 'back' && S.pub.gid === 'red';
+    if (v) { try { hush(); (RED_SAY[pat] || RED_SAY.n).forEach(([say, at, rate]) => setTimeout(() => { if (!ok() && at > 0) return; const u = new SpeechSynthesisUtterance(say); u.lang = 'ko-KR'; u.voice = v; u.rate = rate || Math.max(0.8, Math.min(2.4, 2.1 / Math.max(0.5, dur))); u.pitch = pat === 'f' ? 1.35 : 1.15; u.volume = 1; speechSynthesis.speak(u); }, at * dur * 1000)); return; } catch (e) { } }
+    // 한국어 음성이 없으면 멜로디로: 느리게는 중간에 길게 끌고, 빠르게는 앞 70%에 몰아서 친다
+    const notes = [523, 523, 587, 659, 587, 523, 494, 523, 587, 523, 440];
+    const at = pat === 's' ? [0, 0.06, 0.34, 0.42, 0.5, 0.74, 0.78, 0.82, 0.86, 0.9, 0.94] : notes.map((_, k) => k / (notes.length + 0.5) * (pat === 'f' ? 0.7 : 1));
+    notes.forEach((f, k) => setTimeout(() => { if (ok()) beep(f, pat === 's' && (k === 1 || k === 4) ? 0.5 : 0.14, 'triangle'); }, at[k] * dur * 1000));
   }
   function sweep(f1, f2, d, type) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sawtooth'; o.frequency.setValueAtTime(f1, ac.currentTime); o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + d); g.gain.setValueAtTime(0.09, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch (e) { } }
   addEventListener('pointerdown', () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { } });
@@ -387,7 +410,7 @@ async function startHost(code) {
   addEventListener('resize', fit); fit();
   let lastCount = -1; const host = { con: null };
   function frame(ms) {
-    S.t = ms / 1000; const P = S.pub, t = S.t;
+    S.t = ms / 1000; const P = S.pub, t = S.t; LERP.frame++; LERP.ts = null;
     qrBox.style.display = P.scene === 'lobby' ? '' : 'none';
     qrMini.style.display = P.scene !== 'lobby' && P.scene !== 'fly' && (P.scene === 'map' || P.qr) ? '' : 'none';
     if (P.scene !== 'lobby' && ctlHelp.isConnected) ctlHelp.remove();   // 입장이 끝나면 안내는 저절로 닫힌다(⚙ 진행 서랍에도 같은 버튼이 있다)

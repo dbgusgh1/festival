@@ -14,6 +14,7 @@ const OX3D = (function () {
     const canvas = document.createElement('canvas'); canvas.id = 'ox3d';
     let saved = {}; try { saved = JSON.parse(localStorage.getItem('peox_settings')) || {}; } catch (e) { }
     const settings = Object.assign({ time: 10, maxRevives: 1, bots: 20, low: false }, saved);
+    const PHONE = document.body.classList.contains('phone'); if (PHONE) settings.low = true;   // 학생 폰: 계단 현상 보정·그림자 끄고 해상도 1배(원본의 저사양 설정과 같다)
     /* ════════ 원본 그대로 (시작) ════════ */
     const renderer = new THREE.WebGLRenderer({canvas, antialias:!settings.low, powerPreference:'high-performance'});
     renderer.setPixelRatio(settings.low?1:Math.min(devicePixelRatio,2));
@@ -295,6 +296,104 @@ const OX3D = (function () {
     if (ch.c.emoji) ch.c.group.remove(ch.c.emoji);
     const s = W.emojiSprite(e); s.position.y = 4.1; ch.c.group.add(s); ch.c.emoji = s; ch.c.emojiT = 2.2;
   }
+  /* ── 탈락자 놀거리(3D): 예측석 바닥, 응원 별, 풍선, 발자국, 하트, 폭죽. 원본 장면에는 손대지 않고 위에 얹기만 한다 ── */
+  const F = { stars: {}, balls: {}, fp: [], parts: [], fly: [], hs: {}, lastHf: -1, bm: -1, pads: null, mats: {}, geo: null, prevBalls: {} };
+  const BALL_COLS = [0xff5a5f, 0x3d8bff, 0x27b56a, 0xffd23f, 0xa05cff, 0xff8fd8];
+  function funGeo(THREE) {
+    if (F.geo) return F.geo;
+    const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.22 : 0.52, a = i / 10 * Math.PI * 2 + Math.PI / 2, x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) sh.lineTo(x, y); else sh.moveTo(x, y); } sh.closePath();
+    const star = new THREE.ExtrudeGeometry(sh, { depth: 0.16, bevelEnabled: false }); star.center();
+    F.geo = { star, starMat: new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x7a5200 }), ball: new THREE.SphereGeometry(0.58, 16, 12), str: new THREE.CylinderGeometry(0.02, 0.02, 1.5, 4), strMat: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      foot: new THREE.CircleGeometry(0.17, 10), bit: new THREE.BoxGeometry(0.16, 0.16, 0.05), dot: new THREE.SphereGeometry(0.18, 8, 6) };
+    return F.geo;
+  }
+  const basic = (THREE, col, op) => { const k = col + ':' + (op || 1); return F.mats[k] || (F.mats[k] = new THREE.MeshBasicMaterial({ color: col, transparent: op != null, opacity: op == null ? 1 : op, depthWrite: op == null })); };
+  function heartSprite(THREE, text) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const g = cv.getContext('2d');
+    g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.roundRect(20, 12, 216, 72, 36); g.fill(); g.lineWidth = 6; g.strokeStyle = '#ff3d6e'; g.stroke();
+    g.font = '900 52px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ff3d6e'; g.fillText(text, 128, 50);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false })); sp.scale.set(1.5, 0.56, 1); sp.renderOrder = 12; return sp;
+  }
+  function burst(THREE, x, y, z, cols, n, sp) {
+    const G = funGeo(THREE);
+    for (let k = 0; k < n; k++) { const m = new THREE.Mesh(k % 2 ? G.bit : G.dot, basic(THREE, cols[k % cols.length])); m.position.set(x, y, z); const a = Math.random() * 6.28, b = Math.random() * 3.14, v = sp * (0.5 + Math.random()); W.scene.add(m); F.parts.push({ m, vx: Math.cos(a) * Math.sin(b) * v, vy: Math.cos(b) * v + sp * 0.5, vz: Math.sin(a) * Math.sin(b) * v, life: 0.9 + Math.random() * 0.5, t: 0 }); }
+  }
+  function funReset() {
+    if (!W) return;
+    for (const id in F.stars) W.scene.remove(F.stars[id]); for (const id in F.balls) W.scene.remove(F.balls[id].g);
+    F.fp.forEach(o => W.scene.remove(o.m)); F.parts.forEach(o => W.scene.remove(o.m)); F.fly.forEach(o => W.scene.remove(o.sp));
+    Object.assign(F, { stars: {}, balls: {}, fp: [], parts: [], fly: [], hs: {}, lastHf: -1, bm: -1, prevBalls: {} });
+  }
+  function fun(st, dt, now) {
+    const { THREE, scene } = W, G = funGeo(THREE), g = st.g || {}, ps = st.p || {}, PADS = Sim.OX.W.PADS;
+    const anyGhost = Object.keys(ps).some(id => !(ps[id][2] & 1));
+    // 정답 예측석: 응원석 바닥 왼쪽(⭕)·오른쪽(❌)
+    if (!F.pads) F.pads = ['O', 'X'].map(k => {
+      const P = PADS[k], cv = document.createElement('canvas'); cv.width = 512; cv.height = 176; const c = cv.getContext('2d');
+      c.fillStyle = k === 'O' ? 'rgba(47,107,255,.6)' : 'rgba(239,75,75,.6)'; c.fillRect(0, 0, 512, 176); c.strokeStyle = '#fff'; c.lineWidth = 10; c.setLineDash([24, 16]); c.strokeRect(8, 8, 496, 160);
+      c.fillStyle = '#fff'; c.font = '900 78px "Noto Sans KR", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(k === 'O' ? 'O 예측석' : 'X 예측석', 256, 92);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; m.position.set((P.x0 + P.x1) / 2, 0.045, (P.z0 + P.z1) / 2); m.renderOrder = 1; scene.add(m); return m;
+    });
+    F.pads.forEach(m => (m.visible = anyGhost));
+    // 응원 별
+    const sOn = {}, s = g.s || [];
+    for (let k = 0; k < s.length; k += 3) {
+      const id = s[k + 2]; sOn[id] = 1;
+      if (!F.stars[id]) { const m = new THREE.Mesh(G.star, G.starMat); m.position.set(s[k] / 100, 0.9, s[k + 1] / 100); m.scale.setScalar(0.01); scene.add(m); F.stars[id] = m; }
+    }
+    for (const id in F.stars) { const m = F.stars[id]; if (!sOn[id]) { burst(THREE, m.position.x, m.position.y, m.position.z, [0xffd23f, 0xffffff], 8, 3); scene.remove(m); delete F.stars[id]; continue; } m.rotation.y += dt * 2.5; m.position.y = 0.9 + Math.sin(now / 300 + +id) * 0.15; m.scale.setScalar(Math.min(1, m.scale.x + dt * 3)); }
+    // 풍선
+    const bOn = {}, b = g.b || [];
+    for (let k = 0; k < b.length; k += 4) {
+      const id = b[k + 3], x = b[k] / 100, z = b[k + 1] / 100; bOn[id] = 1;
+      let o = F.balls[id];
+      if (!o) { const gr = new THREE.Group(), ball = new THREE.Mesh(G.ball, new THREE.MeshLambertMaterial({ color: BALL_COLS[b[k + 2] % BALL_COLS.length], emissive: 0x222222 })); ball.scale.y = 1.15; const str = new THREE.Mesh(G.str, G.strMat); str.position.y = -1.3; gr.add(ball, str); gr.position.set(x, 2.3, z); scene.add(gr); o = F.balls[id] = { g: gr, col: BALL_COLS[b[k + 2] % BALL_COLS.length] }; }
+      o.g.position.x += (x - o.g.position.x) * Math.min(1, dt * 6); o.g.position.z += (z - o.g.position.z) * Math.min(1, dt * 6); o.g.position.y = 2.3 + Math.sin(now / 500 + +id) * 0.25;
+    }
+    for (const id in F.balls) if (!bOn[id]) { const o = F.balls[id], P = o.g.position; burst(THREE, P.x, P.y, P.z, [o.col, 0xffffff, 0xffd23f], 16, 4); scene.remove(o.g); delete F.balls[id]; }
+    // 발자국: 탈락해 돌아다니는 친구가 지나간 자리에 옷 색 발자국(8초 뒤 사라짐)
+    for (const id in chars) {
+      const ch = chars[id], sd = ps[id]; if (!sd) continue;
+      const roam = !(sd[2] & 1) && !(sd[2] & 8);
+      if (!roam) { ch.fpx = null; continue; }
+      if (ch.fpx == null) { ch.fpx = ch.x; ch.fpz = ch.z; ch.fps = 1; continue; }
+      const dx = ch.x - ch.fpx, dz = ch.z - ch.fpz, d = Math.hypot(dx, dz);
+      if (d > 0.7) {
+        ch.fps = -ch.fps; const nx = -dz / d * 0.16 * ch.fps, nz = dx / d * 0.16 * ch.fps;
+        const m = new THREE.Mesh(G.foot, basic(THREE, ch.shirt, 0.85)); m.rotation.x = -Math.PI / 2; m.scale.set(0.8, 1.25, 1); m.rotation.z = -Math.atan2(dx, dz);
+        m.position.set(ch.x + nx, 0.05, ch.z + nz); scene.add(m); F.fp.push({ m, t: 0 }); ch.fpx = ch.x; ch.fpz = ch.z;
+        if (F.fp.length > (document.body.classList.contains('phone') ? 60 : 300)) scene.remove(F.fp.shift().m);
+      }
+    }
+    F.fp = F.fp.filter(o => { o.t += dt; if (o.t > 8) { scene.remove(o.m); return false; } if (o.t > 6) { const k = 1 - (o.t - 6) / 2; o.m.scale.set(0.8 * k, 1.25 * k, 1); } return true; });
+    // 생존자 머리 위 하트 수
+    for (const id in chars) {
+      const sd = ps[id], n = sd && sd[2] & 1 ? sd[6] || 0 : 0, ch = chars[id];
+      if (ch.hn !== n) { if (ch.hsp) ch.c.group.remove(ch.hsp); ch.hsp = null; ch.hn = n; if (n > 0) { ch.hsp = heartSprite(THREE, '♥ ' + n); ch.hsp.position.y = 3.7; ch.c.group.add(ch.hsp); } }
+    }
+    // 하트가 날아가는 모습(새로 생긴 것만)
+    const hf = g.hf || []; let mx = F.lastHf;
+    for (let k = 0; k < hf.length; k += 3) {
+      const seq = hf[k + 2]; if (seq <= F.lastHf) continue; mx = Math.max(mx, seq);
+      if (F.lastHf < 0) continue;   // 처음 받은 목록은 지난 것이라 날리지 않는다
+      const a = chars[hf[k]], c2 = chars[hf[k + 1]]; if (!a || !c2) continue;
+      const sp = heartSprite(THREE, '♥'); sp.scale.set(0.9, 0.34, 1); scene.add(sp); F.fly.push({ sp, from: hf[k], to: hf[k + 1], t: 0 });
+    }
+    F.lastHf = Math.max(mx, F.lastHf < 0 ? 0 : F.lastHf);
+    F.fly = F.fly.filter(o => {
+      o.t += dt / 0.9; const a = chars[o.from], c2 = chars[o.to];
+      if (o.t >= 1 || !a || !c2) { scene.remove(o.sp); if (c2 && o.t >= 1) burst(THREE, c2.x, 3.6, c2.z, [0xff3d6e, 0xffffff], 8, 2); return false; }
+      const k = o.t; o.sp.position.set(a.x + (c2.x - a.x) * k, 2.4 + (3.7 - 2.4) * k + Math.sin(k * Math.PI) * 3, a.z + (c2.z - a.z) * k); return true;
+    });
+    // 응원 게이지가 차면 하늘에 폭죽
+    if (F.bm < 0) F.bm = g.bm || 0;
+    else if ((g.bm || 0) > F.bm) { F.bm = g.bm; for (let n = 0; n < 4; n++) burst(THREE, -14 + Math.random() * 28, 9 + Math.random() * 5, -12 + Math.random() * 10, [BALL_COLS[n], BALL_COLS[(n + 2) % 6], 0xffffff], 36, 6); }
+    // 조각들(풍선·별·폭죽)
+    F.parts = F.parts.filter(o => { o.t += dt; if (o.t > o.life) { scene.remove(o.m); return false; } o.vy -= 9 * dt; o.m.position.x += o.vx * dt; o.m.position.y = Math.max(0.05, o.m.position.y + o.vy * dt); o.m.position.z += o.vz * dt; o.m.rotation.x += dt * 8; o.m.scale.setScalar(Math.max(0.05, 1 - o.t / o.life)); return true; });
+  }
   function boardFor(pub, st, n) {
     const q = pub.q;
     if (pub.ph === 'result') return ['🏆 최종 결과', '교실 화면에서 순위를 확인해요', `${(st && st.q) || 0}문제`];
@@ -310,7 +409,7 @@ const OX3D = (function () {
     get SHIRTS() { return W ? W.SHIRTS : ['#ef4b4b', '#2f6bff', '#2fbf71', '#ffd23f', '#a05cff', '#ff8a3d', '#ff6fb1', '#2cc6d6']; },
     attach(parent) { if (!W) return; if (W.canvas.parentNode !== parent) parent.prepend(W.canvas); host = parent; W.canvas.style.display = ''; },
     detach() { if (W && W.canvas.parentNode) W.canvas.style.display = 'none'; },
-    reset() { if (!W) return; for (const id in chars) W.scene.remove(chars[id].c.group); chars = {}; boardKey = ''; },
+    reset() { if (!W) return; for (const id in chars) W.scene.remove(chars[id].c.group); chars = {}; boardKey = ''; funReset(); },
     /* v = { st, pub, players, me, tv, nameOf } */
     frame(v) {
       if (!W) return;
@@ -347,6 +446,7 @@ const OX3D = (function () {
         if (s[5] !== p.es) { p.es = s[5]; if (s[4] >= 0 && EMOJIS[s[4]]) showEmoji(p, EMOJIS[s[4]]); }
         if (c.emoji) { c.emojiT -= dt; c.emoji.position.y = 4.1 + Math.sin(c.emojiT * 6) * 0.05; if (c.emojiT <= 0) { g.remove(c.emoji); c.emoji = null; } }
       }
+      try { fun(st, dt, now); } catch (e) { if (!F.err) { F.err = 1; console.error('놀거리 3D', e); } }   // 놀거리에서 오류가 나도 게임 화면은 계속
       // 전광판
       const bd = boardFor(pub, st, Object.keys(chars).length), bk = bd.join('|');
       if (bk !== boardKey) { boardKey = bk; board.draw(bd[0], bd[1], bd[2], bd[3]); }

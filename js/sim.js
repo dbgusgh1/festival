@@ -25,6 +25,23 @@
     if (m > 1) { x /= m; y /= m; }
     return { x, y };
   }
+  /* 폰으로 보내는 상태 줄이기: 정수 목록을 36진수 글자 하나로(파이어베이스는 숫자 하나하나를 따로 다루므로 글자 하나가 훨씬 가볍다) */
+  const packInts = a => a.map(n => (n | 0).toString(36)).join(',');
+  const unpackInts = s => (typeof s === 'string' ? (s ? s.split(',').map(t => parseInt(t, 36)) : []) : s || []);
+  // 폰에서 받은 상태를 그리기 코드가 쓰는 모양으로 되돌린다. prev: 바로 전에 받은 상태(바뀐 것만 온 사탕을 합칠 때)
+  function unpackSt(v, prev) {
+    if (!v || typeof v !== 'object') return v;
+    if (typeof v.ps === 'string') { const p = {}; v.ps.split(';').forEach(e => { if (!e) return; const k = e.lastIndexOf('|'), a = unpackInts(e.slice(k + 1)); p[e.slice(0, k)] = [a[0], a[1], a[2], a[3] / 10, a[4] / 10, a[5] / 10]; }); v.p = p; delete v.ps; }
+    if (typeof v.cps === 'string') { const t = v.cps, cp = []; for (let k = 0; k + 3 < t.length; k += 4) cp.push(parseInt(t.slice(k + 1, k + 4), 36), +t[k]); v.cp = cp; delete v.cps; }
+    if (typeof v.trs === 'string') { const t = v.trs, tr = []; for (let k = 0; k + 3 < t.length; k += 4) tr.push(parseInt(t.slice(k + 1, k + 4), 36), +t[k]); v.tr = tr; delete v.trs; }
+    if (v.w) {
+      for (const id in v.w) if (typeof v.w[id][2] === 'string') v.w[id][2] = unpackInts(v.w[id][2]);
+      if (v.ob != null) v.ob = unpackInts(v.ob);
+      else if (prev && prev.ob) { const ob = prev.ob; if (v.od) { const d = unpackInts(v.od); for (let k = 0; k + 3 < d.length; k += 4) { ob[d[k] * 3] = d[k + 1]; ob[d[k] * 3 + 1] = d[k + 2]; ob[d[k] * 3 + 2] = d[k + 3]; } delete v.od; } v.ob = ob; }
+      if (v.mn == null && prev && prev.mn) v.mn = prev.mn;
+    }
+    return v;
+  }
   // 값이 같으면 같은 순위(공동 순위)
   function rankBy(list, key, desc) {
     const a = list.slice().sort((p, q) => (desc ? key(q) - key(p) : key(p) - key(q)));
@@ -42,7 +59,29 @@
      O 구역 중심 (-7,-4), X 구역 중심 (7,-4), 크기 11 x 10. 시간이 끝나면 울타리가 올라오고(1.3초 동안 멈춤) 판정.
      정답 구역 안에 있어야 생존, 틀리거나 구역 밖이면 탈락해 응원석으로 걸어간다.
      부활 미션: 5문제 중 3개 이상 맞히면 다음 문제 시작 때 경기장으로 복귀. 탈락 1번당 시도 1회, 부활 횟수는 선생님이 정한다. */
-  const OXW = { ZONE_W: 11, ZONE_D: 10, ZONES: { O: { x: -7, z: -4 }, X: { x: 7, z: -4 } }, PLAY: { x0: -17, x1: 17, z0: -13, z1: 7.5 }, STAND: { x0: -15, x1: 15, z0: 9.6, z1: 13 }, SPEED: 7 };
+  const OXW = { ZONE_W: 11, ZONE_D: 10, ZONES: { O: { x: -7, z: -4 }, X: { x: 7, z: -4 } }, PLAY: { x0: -17, x1: 17, z0: -13, z1: 7.5 }, STAND: { x0: -15, x1: 15, z0: 9.6, z1: 13 }, SPEED: 7,
+    // 탈락한 친구가 돌아다닐 수 있는 곳: 경기장(+여유)·학교 앞·체육관 건물을 뺀 나머지(왼쪽 나무, 체육관 옆, 아래 응원석 쪽)
+    ROAM: { x0: -34, x1: 38, z0: -19.5, z1: 20 },
+    // 탈락자 놀거리 — 정답 예측석: 응원석 왼쪽 반이 O, 오른쪽 반이 X. 문제 마감 순간 서 있는 칸이 그 친구의 예측
+    PADS: { O: { x0: -15.5, x1: -1.5, z0: 8.8, z1: 13.6 }, X: { x0: 1.5, x1: 15.5, z0: 8.8, z1: 13.6 } },
+    FUN: { STAR_R: 1.0, BALL_R: 1.3, GAUGE: 20, PRED_NEED: 2, HEART_CD: 1.5 },
+    BLOCK: [{ x0: -17.9, x1: 17.9, z0: -13.9, z1: 8.3 }, { x0: -23, x1: 23, z0: -40, z1: -13.9 }, { x0: 22.6, x1: 37.4, z0: -20.4, z1: -3.6 }] };
+  const oxBlocked = (x, z) => OXW.BLOCK.some(B => x > B.x0 && x < B.x1 && z > B.z0 && z < B.z1);
+  // 탈락한 친구의 이동: 막힌 곳으로는 그 축만 되돌려 벽을 따라 미끄러지게 한다(ox, oz = 이번 걸음 전 자리)
+  function oxRoamFix(p, ox, oz) {
+    const R = OXW.ROAM; p.x = clamp(p.x, R.x0, R.x1); p.z = clamp(p.z, R.z0, R.z1);
+    if (!oxBlocked(p.x, p.z)) return;
+    if (!oxBlocked(p.x, oz)) { p.z = oz; return; }
+    if (!oxBlocked(ox, p.z)) { p.x = ox; return; }
+    if (!oxBlocked(ox, oz)) { p.x = ox; p.z = oz; return; }
+    // 이미 막힌 곳 안에 있으면(예: 걸어 나가는 도중) 가장 가까운 빈 바깥으로
+    let best = null, bd = 1e9;
+    for (const B of OXW.BLOCK) for (const [x, z] of [[B.x0 - 0.05, p.z], [B.x1 + 0.05, p.z], [p.x, B.z0 - 0.05], [p.x, B.z1 + 0.05]]) {
+      if (x < R.x0 || x > R.x1 || z < R.z0 || z > R.z1 || oxBlocked(x, z)) continue;
+      const d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; best = [x, z]; }
+    }
+    if (best) { p.x = best[0]; p.z = best[1]; } else { p.x = 0; p.z = 11; }
+  }
   function oxZoneAt(x, z) {
     for (const k of ['O', 'X']) { const Z = OXW.ZONES[k]; if (Math.abs(x - Z.x) <= OXW.ZONE_W / 2 - 0.2 && Math.abs(z - Z.z) <= OXW.ZONE_D / 2 - 0.2) return k; }
     return null;
@@ -53,13 +92,18 @@
       this.maxRev = opts.revives != null ? opts.revives : 1;
       this.r = rng(opts.seed || Date.now());
       this.p = {}; this.ph = 'idle'; this.left = 0; this.qNo = 0; this.closeT = 0; this.ev = []; this.emSeq = 0;
+      // 탈락자 놀거리: 응원 별, 풍선, 응원 게이지, 하트 날리기 (경기 판정과 섞이지 않게 따로 된 주사위를 쓴다)
+      this.r2 = rng((opts.seed || 1) * 13 + 5); this.stars = []; this.balls = []; this.fid = 0; this.starT = 0; this.ballT = 1;
+      this.gauge = 0; this.booms = 0; this.hf = []; this.hseq = 0;
       pids.forEach(id => this.add(id));
     }
     rin(R) { return { x: R.x0 + this.r() * (R.x1 - R.x0), z: R.z0 + this.r() * (R.z1 - R.z0) }; }
+    roamPt() { for (let k = 0; k < 40; k++) { const p = this.rin(OXW.ROAM); if (!oxBlocked(p.x, p.z)) return p; } return this.rin(OXW.STAND); }
     add(id, shirt) {
       if (this.p[id]) return;
       const s = this.rin({ x0: -12, x1: 12, z0: 1, z1: 7 });
-      this.p[id] = { x: s.x, z: s.z, vx: 0, vz: 0, alive: true, pend: false, tried: false, rvOpen: false, used: 0, auto: null, elimQ: null, ans: 0, cor: 0, sh: shirt || 0, em: -1, es: 0 };
+      this.p[id] = { x: s.x, z: s.z, vx: 0, vz: 0, alive: true, pend: false, tried: false, rvOpen: false, used: 0, auto: null, elimQ: null, ans: 0, cor: 0, sh: shirt || 0, em: -1, es: 0,
+        star: 0, pop: 0, heart: 0, sent: 0, hcd: 0, pred: null, rp: 0, predOk: 0 };
     }
     canRevive(id) { const p = this.p[id]; return !!p && !p.alive && !p.pend && !p.tried && p.used < this.maxRev && this.ph !== 'ended'; }
     startQ(dur) {
@@ -74,26 +118,73 @@
         if (p.auto) { const dx = p.auto.x - p.x, dz = p.auto.z - p.z, d = Math.hypot(dx, dz); if (d < 0.3) { p.auto = null; p.vx = p.vz = 0; } else { p.vx = dx / d * OXW.SPEED * 1.4; p.vz = dz / d * OXW.SPEED * 1.4; } }
         else if (frozen && p.alive) { p.vx = p.vz = 0; }
         else { const i = inp(inputs[id]); p.vx = i.x * OXW.SPEED; p.vz = i.y * OXW.SPEED; }
-        p.x += p.vx * dt; p.z += p.vz * dt;
+        p.ox = p.x; p.oz = p.z; p.x += p.vx * dt; p.z += p.vz * dt;
       }
       // 서로 밀어내기
       const L = Object.values(this.p);
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
         const a = L[i], b = L[j], dx = b.x - a.x, dz = b.z - a.z;
+        if (a.alive !== b.alive) continue;   // 경기장 안 친구와 밖의 탈락한 친구는 서로 밀지 않는다
         if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.95) continue;
         const d = Math.hypot(dx, dz);
         if (d > 0 && d < 0.95) { const push = (0.95 - d) / 2, nx = dx / d, nz = dz / d; a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push; }
       }
-      for (const p of L) if (!p.auto) { const R = p.alive ? OXW.PLAY : OXW.STAND; p.x = clamp(p.x, R.x0, R.x1); p.z = clamp(p.z, R.z0, R.z1); }
+      for (const p of L) if (!p.auto) { if (p.alive) { const R = OXW.PLAY; p.x = clamp(p.x, R.x0, R.x1); p.z = clamp(p.z, R.z0, R.z1); } else oxRoamFix(p, p.ox, p.oz); }
+      this.fun(dt, L);
       if (this.ph === 'q') { this.left -= dt; if (this.left <= 0) this.close(); }
       else if (this.ph === 'closing') { this.closeT -= dt; if (this.closeT <= 0) this.ph = 'judge'; }
     }
-    close() { if (this.ph !== 'q') return; this.left = 0; this.ph = 'closing'; this.closeT = 1.3; }
+    /* 탈락자 놀거리: 경기장 밖에 별과 풍선이 생기고, 탈락한 친구가 닿으면 줍거나 터뜨린다. 모두 응원 게이지를 채운다 */
+    fun(dt, L) {
+      const ghosts = L.filter(p => !p.alive), F = OXW.FUN;
+      for (const p of L) if (p.hcd > 0) p.hcd -= dt;
+      if (!ghosts.length || this.ph === 'ended') return;
+      this.starT -= dt; this.ballT -= dt;
+      const maxS = Math.min(16, 5 + ghosts.length), maxB = Math.min(7, 2 + Math.ceil(ghosts.length / 3));
+      if (this.starT <= 0 && this.stars.length < maxS) { this.starT = 0.5; const q = this.roamPt2(); this.stars.push({ id: ++this.fid, x: q.x, z: q.z }); }
+      if (this.ballT <= 0 && this.balls.length < maxB) { this.ballT = 1.8; const q = this.roamPt2(), a = this.r2() * 6.28; this.balls.push({ id: ++this.fid, x: q.x, z: q.z, vx: Math.cos(a) * 0.9, vz: Math.sin(a) * 0.9, c: (this.r2() * 6) | 0, life: 25 }); }
+      for (const b of this.balls) {   // 풍선은 천천히 떠다니며 막힌 곳에는 들어가지 않는다
+        b.life -= dt; const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt, R = OXW.ROAM;
+        if (oxBlocked(nx, b.z) || nx < R.x0 || nx > R.x1) b.vx = -b.vx; else b.x = nx;
+        if (oxBlocked(b.x, nz) || nz < R.z0 || nz > R.z1) b.vz = -b.vz; else b.z = nz;
+      }
+      this.balls = this.balls.filter(b => b.life > 0);
+      for (const id in this.p) {
+        const p = this.p[id]; if (p.alive) continue;
+        for (let k = this.stars.length - 1; k >= 0; k--) { const st = this.stars[k]; if (Math.abs(st.x - p.x) < F.STAR_R && Math.abs(st.z - p.z) < F.STAR_R) { this.stars.splice(k, 1); p.star++; this.ev.push({ t: 'star', id }); this.cheer(1); } }
+        for (let k = this.balls.length - 1; k >= 0; k--) { const b = this.balls[k]; if (Math.hypot(b.x - p.x, b.z - p.z) < F.BALL_R) { this.balls.splice(k, 1); p.pop++; this.ev.push({ t: 'pop', id, x: b.x, z: b.z, c: b.c }); this.cheer(2); } }
+      }
+    }
+    roamPt2() { for (let k = 0; k < 40; k++) { const R = OXW.ROAM, x = R.x0 + 1 + this.r2() * (R.x1 - R.x0 - 2), z = R.z0 + 1 + this.r2() * (R.z1 - R.z0 - 2); if (!oxBlocked(x, z)) return { x, z }; } return { x: 0, z: 11 }; }
+    cheer(n) { this.gauge += n; if (this.gauge >= OXW.FUN.GAUGE) { this.gauge = 0; this.booms++; this.ev.push({ t: 'boom', n: this.booms }); } }
+    // 하트 날리기: 탈락한 친구가 누르면 가장 가까운 생존자에게 하트가 날아가 머리 위에 쌓인다
+    heart(id) {
+      const p = this.p[id]; if (!p || p.alive || p.hcd > 0 || this.ph === 'ended') return null;
+      let best = null, bd = 1e9; for (const o in this.p) { const q = this.p[o]; if (!q.alive) continue; const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = o; } }
+      if (!best) return null;
+      p.hcd = OXW.FUN.HEART_CD; p.sent++; this.p[best].heart++; this.hf.push(id, best, ++this.hseq); if (this.hf.length > 30) this.hf.splice(0, 3);
+      this.ev.push({ t: 'heart', id, to: best }); return best;
+    }
+    padAt(x, z) { for (const k of ['O', 'X']) { const P = OXW.PADS[k]; if (x >= P.x0 && x <= P.x1 && z >= P.z0 && z <= P.z1) return k; } return null; }
+    close() {
+      if (this.ph !== 'q') return; this.left = 0; this.ph = 'closing'; this.closeT = 1.3;
+      for (const id in this.p) { const p = this.p[id]; p.pred = !p.alive && !p.auto ? this.padAt(p.x, p.z) : null; }   // 마감 순간 예측석에 선 탈락자의 예측
+    }
     grade(a) {
       const res = { correct: [], out: [] };
       for (const id in this.p) {
         const p = this.p[id]; if (!p.alive) continue; p.ans++;
         if (oxZoneAt(p.x, p.z) === a) { p.cor++; res.correct.push(id); } else { res.out.push(id); this.eliminate(id); }
+      }
+      // 정답 예측: 맞히면 예측 포인트 +1(게이지 +3). 포인트를 PRED_NEED개 모으면 부활 미션 없이 다음 문제에 복귀(선생님이 정한 부활 횟수 안에서)
+      res.pred = [];
+      for (const id in this.p) {
+        const p = this.p[id]; if (!p.pred || p.alive) { p.pred = null; continue; }
+        const ok = p.pred === a; p.pred = null;
+        if (ok) { p.rp++; p.predOk++; this.cheer(3); }
+        let back = false;
+        if (ok && p.rp >= OXW.FUN.PRED_NEED && !p.pend && p.used < this.maxRev) { p.pend = true; p.used++; p.rp = 0; back = true; this.emoji(id, 3); }
+        res.pred.push({ id, ok, rp: p.rp, back }); this.ev.push({ t: 'pred', id, ok, rp: p.rp, back });
       }
       this.ph = 'graded';
       return res;
@@ -118,9 +209,12 @@
       const o = {};
       for (const id in this.p) {
         const p = this.p[id];
-        o[id] = [Math.round(p.x * 100), Math.round(p.z * 100), (p.alive ? 1 : 0) | (p.pend ? 2 : 0) | (this.canRevive(id) ? 4 : 0) | (p.auto ? 8 : 0), p.sh, p.em, p.es];
+        o[id] = [Math.round(p.x * 100), Math.round(p.z * 100), (p.alive ? 1 : 0) | (p.pend ? 2 : 0) | (this.canRevive(id) ? 4 : 0) | (p.auto ? 8 : 0), p.sh, p.em, p.es, p.heart, p.star, p.rp, p.pop];
       }
-      return { p: o, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph, q: this.qNo, alive: this.alive() };
+      const s = [], b = [];
+      for (const q of this.stars) s.push(Math.round(q.x * 100), Math.round(q.z * 100), q.id);
+      for (const q of this.balls) b.push(Math.round(q.x * 100), Math.round(q.z * 100), q.c, q.id);
+      return { p: o, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph, q: this.qNo, alive: this.alive(), g: { s, b, gg: this.gauge, gm: OXW.FUN.GAUGE, bm: this.booms, hf: this.hf.slice(), need: OXW.FUN.PRED_NEED } };
     }
   }
   OX.W = OXW; OX.zoneAt = oxZoneAt;
@@ -147,9 +241,13 @@
       this.it = 'back'; this.itT = 0; this.itDur = 3; this.grace = 0; this.nFin = 0; this.left = this.dur;
     }
     start() { this.reset(); this.ph = 'play'; this.nextBack(); }
+    /* 노래 속도: n 보통 「무궁화 꽃이 피었습니다」, s 느리게 「무궁~~~~화 꽃이~~~~ 피었습니닷!」(길게 끌다 끝은 빠르게),
+       f 빠르게 「무궁화 꽃이 피었~#@$다!」(갑자기 확 끝남). 난이도가 높을수록 빠른 노래가 자주 나온다 */
     nextBack() {
-      const [a, b] = [null, [2.6, 2.2], [1.6, 2.8], [0.9, 2.8]][this.lv];
-      this.it = 'back'; this.itT = 0; this.itDur = a + this.r() * b;
+      const [a, b] = [null, [2.6, 2.2], [1.6, 2.8], [0.9, 2.8]][this.lv], [ps, pf] = [null, [0.3, 0.1], [0.3, 0.25], [0.3, 0.35]][this.lv];
+      const r = this.r(), base = a + this.r() * b;
+      this.pat = r < ps ? 's' : r < ps + pf ? 'f' : 'n';
+      this.it = 'back'; this.itT = 0; this.itDur = this.pat === 's' ? base * 1.6 + 1 : this.pat === 'f' ? Math.max(0.8, base * 0.45) : base;
     }
     peek() { this.it = 'peek'; this.itT = 0; this.itDur = 0.55 + this.r() * 0.35; }
     look() {
@@ -188,12 +286,14 @@
     snap() {
       const o = {};
       for (const id of this.pids) { const p = this.p[id]; o[id] = [p.x | 0, p.y | 0, p.st, p.rank]; }
-      return { p: o, it: this.it, prog: +clamp(this.itT / this.itDur, 0, 1).toFixed(2), left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
+      return { p: o, it: this.it, pat: this.pat || 'n', prog: +clamp(this.itT / this.itDur, 0, 1).toFixed(2), left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
     }
   }
 
   /* ───────── 11. 그림 속 미로 ─────────
-     하: 작은 미로. 중: 보통 미로 + 게 3마리. 상: 큰 미로 + 게 6마리. 게에 닿으면 출발점으로. */
+     하: 작은 미로. 중: 보통 미로 + 게 2마리. 상: 큰 미로 + 게 4마리. 게에 닿으면 마지막으로 지난 체크포인트(없으면 출발점)로.
+     체크포인트: 미로 가로 1/3, 2/3 지점의 세로줄. 그 줄을 넘어간 자리가 다음 부활 자리가 된다. */
+  const mazeCps = tw => [Math.round(tw / 3), Math.round(tw * 2 / 3)].map(x => (x % 2 ? x : x + 1));
   const MAZE_SIZE = [null, [14, 8], [20, 11], [26, 14]];
   function genMaze(seed, cw, ch, loops) {
     const r = rng(seed), tw = cw * 2 + 1, th = ch * 2 + 1;
@@ -241,20 +341,21 @@
       this.crabs = [];
       const open = [];
       for (let y = 1; y < this.m.th - 1; y++) for (let x = Math.ceil(this.m.tw * 0.35); x < this.m.tw - 2; x++) if (!this.m.t[y * this.m.tw + x] && x % 2 && y % 2) open.push([x, y]);
-      for (let k = 0; k < [0, 0, 3, 6][this.lv] && open.length; k++) {
+      for (let k = 0; k < [0, 0, 2, 4][this.lv] && open.length; k++) {
         const [x, y] = open.splice((this.r() * open.length) | 0, 1)[0];
         this.crabs.push({ x, y, fx: x, fy: y, tx: x, ty: y, k: 1, dx: 0, dy: 0 });
       }
-      this.crabSpeed = [0, 0, 2.2, 3.0][this.lv];
+      this.crabSpeed = [0, 0, 2.2, 3.0][this.lv]; this.cps = mazeCps(this.m.tw);
       pids.forEach(id => this.add(id));
     }
     add(id) {
       if (this.p[id]) return;
       this.pids.push(id);
-      this.p[id] = { x: 0, y: 0, st: 'run', rank: 0, time: 0, safe: 0 };
+      this.p[id] = { x: 0, y: 0, st: 'run', rank: 0, time: 0, safe: 0, cpi: -1, cp: null };
       this.home(this.p[id]);
     }
     home(pl) {
+      if (pl.cp) { const j = this.T * 0.15; pl.x = pl.cp.x + (this.r() - 0.5) * j; pl.y = pl.cp.y + (this.r() - 0.5) * j; pl.safe = 1.5; return; }
       const [sx, sy] = this.m.start, j = this.T * 0.15;
       pl.x = (sx + 0.5) * this.T + (this.r() - 0.5) * j; pl.y = (sy + 0.5) * this.T + (this.r() - 0.5) * j; pl.safe = 1.5;
     }
@@ -296,6 +397,9 @@
         const nx = pl.x + i.x * this.speed * dt, ny = pl.y + i.y * this.speed * dt;
         if (!this.blocked(nx, pl.y)) pl.x = nx;
         if (!this.blocked(pl.x, ny)) pl.y = ny;
+        for (let ci = pl.cpi + 1; ci < this.cps.length; ci++) if (pl.x >= (this.cps[ci] + 0.5) * this.T) {   // 체크포인트 통과: 지금 있는 칸 가운데를 부활 자리로
+          pl.cpi = ci; pl.cp = { x: (Math.floor(pl.x / this.T) + 0.5) * this.T, y: (Math.floor(pl.y / this.T) + 0.5) * this.T }; this.ev.push({ t: 'cp', id, n: ci + 1, x: pl.x | 0, y: pl.y | 0 });
+        }
         if (pl.safe <= 0) for (const cb of this.crabs) {
           if (Math.hypot((cb.x + 0.5) * this.T - pl.x, (cb.y + 0.5) * this.T - pl.y) < this.T * 0.55) { this.ev.push({ t: 'crab', id, x: pl.x | 0, y: pl.y | 0 }); this.home(pl); break; }
         }
@@ -309,7 +413,7 @@
     takeEvents() { const e = this.ev; this.ev = []; return e; }
     snap() {
       const o = {}, cr = [];
-      for (const id of this.pids) { const p = this.p[id]; o[id] = [p.x | 0, p.y | 0, p.st, p.rank, p.safe > 0 ? 1 : 0]; }
+      for (const id of this.pids) { const p = this.p[id]; o[id] = [p.x | 0, p.y | 0, p.st, p.rank, p.safe > 0 ? 1 : 0, p.cpi + 1]; }
       for (const cb of this.crabs) cr.push(+((cb.x + 0.5) * this.T).toFixed(0), +((cb.y + 0.5) * this.T).toFixed(0), cb.dx);
       return { p: o, cr, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
     }
@@ -382,7 +486,7 @@
       this.tile = this.map.tile;
       this.own = new Int8Array(GW * GH).fill(-1);
       this.trail = new Int16Array(GW * GH).fill(-1);
-      this.list = []; this.p = {}; this.items = []; this.itemT = 2; this.itemId = 0;
+      this.list = []; this.p = {}; this.items = []; this.itemT = 2; this.itemId = 0; this.capBuf = [];
       this.gridVer = 1; this.left = this.dur; this.ph = 'idle'; this.ev = [];
       this.map.bases.forEach(([bx, by], tm) => {
         for (let y = by; y < by + BASE; y++) for (let x = bx; x < bx + BASE; x++) this.own[y * GW + x] = tm;
@@ -444,7 +548,7 @@
       const o = this.own[c];
       if (this.tile[c] === 1 || o === tm) return 0;
       if (o !== -1) { if (!steal || this.isBaseCell(c)) return 0; this.stolen = (this.stolen || 0) + 1; }
-      this.own[c] = tm; return 1;
+      this.own[c] = tm; if (this.capBuf.length < 6000) this.capBuf.push(c, tm); return 1;   // capBuf: 땅 지도를 폰에 보내기 전까지 새로 차지한 칸
     }
     capture(pl) {
       const tm = pl.tm, own = this.own;
@@ -569,6 +673,16 @@
       return s;
     }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
+    // 폰용: 그리는 중인 선(tr)을 '팀 숫자 + 칸 번호 36진수 3자리' 글자 하나로
+    netSnap() {
+      const s = this.snap(); let t = '';
+      for (let k = 0; k < s.tr.length; k += 2) t += s.tr[k + 1] + s.tr[k].toString(36).padStart(3, '0');
+      delete s.tr; s.trs = t;
+      let cp = ''; for (let k = 0; k < this.capBuf.length; k += 2) cp += this.capBuf[k + 1] + this.capBuf[k].toString(36).padStart(3, '0'); if (cp) s.cps = cp;
+      // 친구들 상태도 글자 하나로: 아이디|x,y,팀,번개,방패,느려짐(0.1초 단위 정수);…
+      const ps = []; for (const id in s.p) { const a = s.p[id]; ps.push(id + '|' + packInts([a[0], a[1], a[2], Math.round(a[3] * 10), Math.round(a[4] * 10), Math.round(a[5] * 10)])); }
+      delete s.p; s.ps = ps.join(';'); return s;
+    }
     snap() {
       const o = {}, tr = [], hz = [];
       for (const pl of this.list) o[pl.id] = [pl.x | 0, pl.y | 0, pl.tm, +pl.bolt.toFixed(1), +pl.shield.toFixed(1), +pl.slow.toFixed(1)];
@@ -597,7 +711,7 @@
       this.w = {}; this.pids = []; this.orbs = []; this.left = this.dur; this.ph = 'idle'; this.ev = [];
       this.mines = [];
       for (let k = 0; k < (this.collide ? [0, 0, 5, 10][this.lv] : 0); k++) this.mines.push({ x: 200 + this.r() * (MW - 400), y: 200 + this.r() * (MH - 400), r: 26 });
-      for (let k = 0; k < 110; k++) this.orbs.push(this.newOrb());
+      this.obDirty = new Set(); for (let k = 0; k < 110; k++) this.orbs.push(this.newOrb());
       pids.forEach(id => this.add(id));
     }
     newOrb() {
@@ -605,6 +719,7 @@
       return { x: 40 + this.r() * (MW - 80), y: 40, tmp: 0, big: 0 };
     }
     add(id) { if (this.w[id]) return; this.pids.push(id); this.w[id] = { len: this.base, dead: 0, pts: [], x: 0, y: 0, a: 0, ta: 0, life: this.lives, out: 0 }; this.place(this.w[id]); }
+    putOrb(o) { this.obDirty = this.obDirty || new Set(); let k = this.orbs.findIndex(q => q.dead); if (k < 0) { k = this.orbs.length; this.orbs.push(o); } else this.orbs[k] = o; this.obDirty.add(k); }
     place(w) {
       let best = null, bd = -1;
       for (let k = 0; k < 14; k++) {
@@ -622,7 +737,7 @@
       const w = this.w[id];
       if (w.life > 0) w.life--; else w.out = 1;   // 부활을 다 쓰면 탈락(길이 기록은 남는다)
       this.ev.push({ t: 'die', id, why, x: w.x | 0, y: w.y | 0, life: w.life, out: w.out });
-      for (let n = 0; n < w.pts.length; n += 2) this.orbs.push({ x: clamp(w.pts[n].x, 20, MW - 20), y: clamp(w.pts[n].y, 20, MH - 20), tmp: 1, big: 0 });
+      for (let n = 0; n < w.pts.length; n += 2) this.putOrb({ x: clamp(w.pts[n].x, 20, MW - 20), y: clamp(w.pts[n].y, 20, MH - 20), tmp: 1, big: 0 });
       this.ov = (this.ov || 0) + 1;
       w.dead = 2; w.pts = [];
     }
@@ -645,11 +760,11 @@
         if (Math.hypot(w.x - h.x, w.y - h.y) >= this.gap) { w.pts.unshift({ x: w.x, y: w.y }); }
         while (w.pts.length > w.len) w.pts.pop();
         for (let k = this.orbs.length - 1; k >= 0; k--) {
-          const o = this.orbs[k], R = o.big ? 32 : 24;
+          const o = this.orbs[k]; if (o.dead) continue; const R = o.big ? 32 : 24;
           if (Math.abs(o.x - w.x) < R && Math.abs(o.y - w.y) < R && Math.hypot(o.x - w.x, o.y - w.y) < R) {
             w.len += o.big ? 4 : 1;
             if (o.big) this.ev.push({ t: 'big', id, x: o.x | 0, y: o.y | 0 });
-            if (o.tmp) this.orbs.splice(k, 1); else this.orbs[k] = this.newOrb();
+            this.orbs[k] = o.tmp ? { x: -1, y: -1, big: 0, dead: 1 } : this.newOrb(); this.obDirty.add(k);   // 칸 번호를 그대로 두어 폰에는 바뀐 칸만 보낸다
             this.ov = (this.ov || 0) + 1;
           }
         }
@@ -688,28 +803,28 @@
         for (let n = 0; n < w.pts.length; n += 2) pts.push(w.pts[n].x | 0, w.pts[n].y | 0);
         o[id] = [w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, pts, w.life];
       }
-      const ob = []; for (const q of this.orbs) ob.push(q.x | 0, q.y | 0, q.big);
+      const ob = []; for (const q of this.orbs) ob.push(q.dead ? -1 : q.x | 0, q.dead ? -1 : q.y | 0, q.big);
       const mn = []; for (const m of this.mines) mn.push(m.x | 0, m.y | 0);
       return { w: o, ob, mn, ov: this.ov || 0, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
     }
-    // 학생 폰으로 보내는 가벼운 상태: 몸은 마디를 건너뛰어 지렁이당 최대 약 40점, 사탕은 바뀌었을 때만 보낸다
+    // 학생 폰으로 보내는 가벼운 상태: 몸은 마디를 건너뛰어 지렁이당 최대 약 40점(글자 하나로), 사탕은 1초에 한 번 전체·그 사이엔 바뀐 칸만
     netSnap() {
       const o = {};
       for (const id of this.pids) {
         const w = this.w[id], pts = [], stp = Math.max(2, Math.ceil(w.pts.length / 40));
         for (let n = 0; n < w.pts.length; n += stp) pts.push(w.pts[n].x | 0, w.pts[n].y | 0);
         const tl = w.pts[w.pts.length - 1]; if (tl && (w.pts.length - 1) % stp) pts.push(tl.x | 0, tl.y | 0);
-        o[id] = [w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, pts, w.life];
+        o[id] = [w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, packInts(pts), w.life];
       }
       const out = { w: o, ov: this.ov || 0, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
-      if (this.sentOv !== out.ov || !this.sentMn) {
-        this.sentOv = out.ov; const ob = []; for (const q of this.orbs) ob.push(q.x | 0, q.y | 0, q.big); out.ob = ob;
-      }
-      if (!this.sentMn || (this.netN = (this.netN || 0) + 1) % 16 === 0) { this.sentMn = 1; const mn = []; for (const m of this.mines) mn.push(m.x | 0, m.y | 0); out.mn = mn; }
+      this.netN = (this.netN || 0) + 1;
+      if (!this.sentOb || this.netN % 8 === 0) { this.sentOb = 1; const ob = []; for (const q of this.orbs) ob.push(q.dead ? -1 : q.x | 0, q.dead ? -1 : q.y | 0, q.big); out.ob = packInts(ob); this.obDirty.clear(); }
+      else if (this.obDirty.size) { const d = []; for (const k of this.obDirty) { const q = this.orbs[k]; d.push(k, q.dead ? -1 : q.x | 0, q.dead ? -1 : q.y | 0, q.big); } out.od = packInts(d); this.obDirty.clear(); }
+      if (!this.sentMn || this.netN % 16 === 0) { this.sentMn = 1; const mn = []; for (const m of this.mines) mn.push(m.x | 0, m.y | 0); out.mn = mn; }
       return out;
     }
   }
   Worm.MW = MW; Worm.MH = MH;
 
-  return { W, H, LV, rng, inp, rankBy, genMaze, MAZE_SIZE, OX, RedLight, Maze, terrMap, gridParse, Terr, Worm };
+  return { W, H, LV, rng, inp, rankBy, packInts, unpackInts, unpackSt, genMaze, MAZE_SIZE, mazeCps, OX, RedLight, Maze, terrMap, gridParse, Terr, Worm };
 });
