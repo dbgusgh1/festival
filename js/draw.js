@@ -630,6 +630,31 @@ function hudTerr(c, S) {
   txt(c, st.ph === 'play' ? Math.ceil(st.left) + '초' : th.name, x0 + w - 104, 42, 34, st.left <= 10 && st.ph === 'play' ? '#e63946' : '#222');
   txt(c, th.name, 20, 42, 28, '#fff', 'left'); if (P.lv) lvBadge(c, P.lv, 1580, 42, 22);
   if (st.ph === 'play' && st.left <= 10) txt(c, Math.ceil(st.left), 800, 450, 320, 'rgba(230,57,70,.35)');
+  terrLegend(c, S);
+}
+/* 아이템 설명: 맵 양옆의 빈 띠(폭 약 78px)에만 그려서 맵을 가리지 않는다. 왼쪽 4개, 오른쪽 3개 */
+const TERR_LEGEND = [
+  ['⚡', '#ffd400', '번개', ['5초 동안', '빨라져요']], ['🛡', '#7fd3ff', '방패', ['선이 끊길 때', '한 번 막아요']],
+  ['❄', '#e8f6ff', '눈송이', ['가까운 상대', '느려져요']], ['🏠', '#c59bff', '귀환', ['우리 기지로', '순간 이동']],
+  ['🎨', '#ff9ad5', '페인트', ['주변 빈 땅', '한 번에 칠']], ['🌀', '#9be7ff', '포털', ['짝 포털로', '순간 이동']],
+  ['★', '#ffd400', '랜드마크', ['많이 칠하면', '끝날 때 +3점']]
+];
+function terrLegend(c, S) {
+  if (S.phone) return;
+  const top = 96, colW = TERR_VIEW.x, rows = [TERR_LEGEND.slice(0, 4), TERR_LEGEND.slice(4)];
+  rows.forEach((list, side) => {
+    const cx = side ? 1600 - colW / 2 : colW / 2, h = list.length * 150 + 34, y0 = top;
+    rr(c, cx - colW / 2 + 4, y0, colW - 8, h, 16, 'rgba(255,255,255,.88)', '#2b2118', 3);
+    txt(c, '아이템', cx, y0 + 18, 15, '#7a6f60');
+    list.forEach(([ic, col, name, desc], k) => {
+      const y = y0 + 34 + k * 150;
+      if (name === '포털') { c.strokeStyle = '#b9b2a6'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - colW / 2 + 12, y - 12); c.lineTo(cx + colW / 2 - 12, y - 12); c.stroke(); txt(c, '지도', cx, y, 15, '#7a6f60'); }
+      c.fillStyle = col; c.beginPath(); c.arc(cx, y + 26, 22, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = '#2b2118'; c.stroke();
+      txt(c, ic, cx, y + 27, 24, '#2b2118');
+      txt(c, name, cx, y + 66, 17, '#2b2118');
+      txt(c, desc[0], cx, y + 92, 12.5, '#555'); txt(c, desc[1], cx, y + 110, 12.5, '#555');
+    });
+  });
 }
 
 /* ══════════ 14 지렁이 — 사탕 나라 ══════════ */
