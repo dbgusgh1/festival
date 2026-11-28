@@ -70,9 +70,11 @@ async function startHost(code) {
   }
   Net.on(base + '/players', v => {
     S.players = v || {};
+    if (S.pub.ban) for (const id in S.players) if (S.pub.ban[id]) { delete S.players[id]; Net.set(base + '/players/' + id, null); }   // 강퇴한 학생이 다시 들어오면 바로 지운다
     for (const id in S.players) if (S.players[id] && S.players[id].claim) claim(id, S.players[id].claim);
+    setTimeout(tselPush, 0);
     for (const id in S.players) if (S.players[id].bot && !bots[id]) bots[id] = { x: 0, y: 0, t: 0 };
-    if (sim && S.pub.scene === 'game' && sim.add) active().forEach(id => { if (S.pub.gid === 'terr') { if (!sim.p[id]) sim.add(id, teamOf(id)); } else sim.add(id); });
+    if (sim && S.pub.scene === 'game' && sim.add) active().forEach(id => { if (S.pub.gid === 'terr') { if (!sim.p[id]) sim.add(id, teamOf(id) % Math.min(4, nTeams)); } else sim.add(id); });
     checkAuto(); ctl.update();
   });
   Net.on(base + '/in', v => (netIn = v || {}));
@@ -115,8 +117,15 @@ async function startHost(code) {
       case 'end': if (P.scene === 'game' && P.ph !== 'result' && (P.ph !== 'intro' || G)) { if (sim && (P.ph === 'play')) { if (P.gid === 'terr') sim.list.forEach(pl => sim.clearTrail(pl)); } result(); } break;
       case 'map': clearTimeout(timer); hush(); clearG(); sim = null; paused = false; setPub({ scene: 'map', ph: null, q: null, res: null, paused: false }); break;
       case 'finish': finish(); break;
-      case 'teams': nTeams = m.n || nTeams; shuffleTeams(); break;
-      case 'team': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/tm', ((S.players[m.pid].tm || 0) + 1) % nTeams); break;
+      case 'teams': nTeams = Math.max(2, Math.min(6, +m.n || nTeams)); shuffleTeams(); tselPush(); break;
+      case 'team': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/tm', m.tm !== undefined ? (m.tm == null ? null : Math.max(0, Math.min(nTeams - 1, +m.tm))) : ((S.players[m.pid].tm || 0) + 1) % nTeams); break;
+      case 'tsel': {   // 모둠 편성 ON/OFF, 모둠 수(2~6), 학생 고르기 마감
+        const n = Math.max(2, Math.min(6, +m.n || nTeams)); nTeams = n;
+        active().forEach(id => { const tm = S.players[id].tm; if (tm != null && tm >= n) Net.set(base + '/players/' + id + '/tm', null); });
+        if (m.on && m.lock) active().forEach(id => { if (S.players[id].tm == null || S.players[id].tm >= n) Net.set(base + '/players/' + id + '/tm', teamOf(id)); });
+        setPub({ tsel: m.on ? { on: true, n, lock: !!m.lock, cnt: tselCount(n) } : null }); break;
+      }
+      case 'ban': { const ban = Object.assign({}, P.ban || {}); ban[m.pid] = 1; setPub({ ban }); Net.set(base + '/players/' + m.pid, null); delete bots[m.pid]; break; }
       case 'hide': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/hide', S.players[m.pid].hide ? null : true); break;
       case 'kick': Net.set(base + '/players/' + m.pid, null); delete bots[m.pid]; break;
       case 'bots': {   // 가상 참가자: 재미있는 이름을 겹치지 않게 골라 준다(다 쓰면 뒤에 숫자)
@@ -135,6 +144,9 @@ async function startHost(code) {
     autoTimer = setTimeout(() => cmd({ t: 'begin' }), 10000);
   }
   const teamOf = id => { const p = S.players[id]; if (p && p.tm != null) return p.tm; const n = Array(nTeams).fill(0); active().forEach(i => { const q = S.players[i]; if (q.tm != null && q.tm < nTeams) n[q.tm]++; }); const tm = n.indexOf(Math.min(...n)); Net.set(base + '/players/' + id + '/tm', tm); if (p) p.tm = tm; return tm; };
+  // 모둠별 인원 (학생 폰의 모둠 고르기 버튼에 보여 준다)
+  const tselCount = n => { const a = Array(n).fill(0); active().forEach(id => { const tm = S.players[id].tm; if (tm != null && tm < n) a[tm]++; }); return a; };
+  function tselPush() { const ts = S.pub.tsel; if (!ts || !ts.on) return; const cnt = tselCount(ts.n); if (JSON.stringify(cnt) !== JSON.stringify(ts.cnt) || ts.n !== nTeams) setPub({ tsel: Object.assign({}, ts, { n: nTeams, cnt }) }); }
   function shuffleTeams() { const ids = active().sort(() => Math.random() - 0.5); ids.forEach((id, k) => { S.players[id].tm = k % nTeams; Net.set(base + '/players/' + id + '/tm', k % nTeams); }); }
 
   /* ── 여행지로 이동 → 게임 준비 ── */
@@ -163,9 +175,9 @@ async function startHost(code) {
     } else if (gid === 'red') { rounds = pr ? 1 : (opts.n || opts.rounds || 3); sim = new Sim.RedLight(ids, { auto: opts.auto !== false, dur: pr ? 25 : 40, seed, lv }); }
     else if (gid === 'maze') { sim = new Sim.Maze(ids, { seed, lv, tight: !!+opts.tight, dur: pr ? 45 : (opts.dur || 300) }); mz = [sim.cw, sim.ch, sim.tight ? 1 : 0]; }
     else if (gid === 'terr') {
-      const tm = {}; ids.forEach(id => (tm[id] = teamOf(id) % nTeams));
+      const tm = {}, nt4 = Math.min(4, nTeams); ids.forEach(id => (tm[id] = teamOf(id) % nt4));   // 모서리가 4개라 5·6모둠은 1·2모둠과 같은 편
       theme = THEMES[opts.theme] ? opts.theme : Object.keys(THEMES)[(Math.random() * 4) | 0];
-      sim = new Sim.Terr(ids, tm, { seed, theme, lv, nt: nTeams, dur: pr ? 45 : (opts.dur || 150), practice: pr }); nt = sim.nt;
+      sim = new Sim.Terr(ids, tm, { seed, theme, lv, nt: Math.min(4, nTeams), dur: pr ? 45 : (opts.dur || 150), practice: pr }); nt = sim.nt;
     } else if (gid === 'worm') sim = new Sim.Worm(ids, { seed, lv, dur: pr ? 40 : (opts.dur || 90), collide: opts.collide !== false });
     S.board = null; pushState(true); prevPlace = gid;
     setPub({ scene: 'game', gid, ph: 'intro', seed, theme, nt, mz, lv, round: 0, rounds, qdur: gid === 'ox' && +opts.time ? +opts.time : [0, 15, 10, 7][lv], rdur: 40, manual: gid === 'red' && opts.auto === false, collide: opts.collide !== false });

@@ -1,7 +1,8 @@
 /* 그리기 모음: 캐릭터, 효과, 여행지 배경, 조이스틱 게임 화면. 교실 화면과 학생 폰이 같은 함수를 쓴다. */
 const TEAM = [
   { n: '빨강', c: '#ff5a5f', d: '#b8323a', s: '▲' }, { n: '파랑', c: '#3d8bff', d: '#1c56b8', s: '●' },
-  { n: '초록', c: '#27b56a', d: '#137a43', s: '■' }, { n: '노랑', c: '#f5b301', d: '#a87800', s: '★' }
+  { n: '초록', c: '#27b56a', d: '#137a43', s: '■' }, { n: '노랑', c: '#f5b301', d: '#a87800', s: '★' },
+  { n: '보라', c: '#9b5de5', d: '#6a32b8', s: '◆' }, { n: '분홍', c: '#ff6fb5', d: '#c23b80', s: '♥' }
 ];
 const LVNAME = ['', '하', '중', '상'], LVCOL = ['', '#27b56a', '#f5a301', '#e63946'];
 const INK = '#2b2118';
@@ -801,6 +802,7 @@ function drawClassroom(c, S, face, cx, span) {
   for (let k = 0; k < 4; k++) { const wx = 60 + (k > 1 ? 1280 : 0) + (k % 2) * 110; rr(c, wx, 90, 90, 150, 8, '#a8e0ff', '#8a5a2b', 8); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillRect(wx + 12, 100, 14, 130); cloud(c, wx + 45 + Math.sin(t * 0.5 + k) * 10, 140, 10); }
   for (let k = 0; k < 16; k++) { c.fillStyle = `hsl(${k * 47} 90% 65%)`; c.beginPath(); c.moveTo(k * 100, 0); c.lineTo(k * 100 + 100, 0); c.lineTo(k * 100 + 50, 60 + Math.sin(t * 2 + k) * 6); c.fill(); }
   const ids = Object.keys(S.players).filter(i => S.players[i].c), n = ids.length, per = Math.max(8, Math.ceil(n / (n > 90 ? 4 : 3)));
+  const ts = S.pub && S.pub.tsel; if (ts && ts.on && !face) return drawTeamZones(c, S, ids, ts.n || 4, cx, span);
   ids.forEach((id, k) => {
     const row = (k / per) | 0, col = k % per, cnt = Math.min(per, n - row * per), s = n > 90 ? 18 : n > 60 ? 22 : n > 36 ? 27 : n > 24 ? 32 : 36;
     const x = cx + (col - (cnt - 1) / 2) * Math.min(150, span / cnt), y = 455 + row * (s * 3.4);
@@ -812,4 +814,27 @@ function drawClassroom(c, S, face, cx, span) {
     if (laugh && (k + Math.floor(t * 2)) % 5 === 0) txt(c, ['ㅋㅋㅋ', '하하하', '꺄르르', '푸하하'][k % 4], x + s, y - s * 1.6, 22, '#ff5a5f', 'center', '#fff');
   });
   if (face === 'laugh') for (let k = 0; k < 70; k++) { c.fillStyle = `hsl(${k * 37} 95% 60%)`; c.fillRect((k * 131 + t * 30) % 1600, (k * 67 + t * (90 + k % 7 * 20)) % 900, 12, 18); }
+}
+
+/* 교실(입장) 화면 모둠 편성: 모둠마다 색 칸을 나눠 그 안에 모인 친구들을 보여 준다. 아직 안 고른 친구는 아래 줄에 */
+function drawTeamZones(c, S, ids, n, cx, span) {
+  const t = S.t, x0 = cx - span / 2, gap = 12, w = (span - gap * (n - 1)) / n, top = 350, bot = 790;
+  const by = Array.from({ length: n }, () => []), none = [];
+  ids.forEach(id => { const tm = S.players[id].tm; if (tm != null && tm < n) by[tm].push(id); else none.push(id); });
+  by.forEach((list, tm) => {
+    const T = TEAM[tm], x = x0 + tm * (w + gap);
+    rr(c, x, top, w, bot - top, 18, T.c + '33', T.d, 5);
+    rr(c, x, top, w, 54, 18, T.c, T.d, 5);
+    txt(c, `${T.s} ${T.n} ${list.length}명`, x + w / 2, top + 28, Math.min(30, w / 6), '#fff', 'center', 'rgba(0,0,0,.25)');
+    const cols = Math.max(1, Math.floor(w / 78)), s = list.length > cols * 5 ? 17 : 22;
+    list.forEach((id, k) => {
+      const col = k % cols, row = (k / cols) | 0, px = x + (col + 0.5) * (w / cols), py = top + 110 + row * (s * 3.6);
+      if (py > bot - 20) return;
+      drawChar(c, px, py, s, S.players[id].c, { face: 'smile', team: tm, name: nameOf(S.players[id]), bob: Math.sin(t * 3 + k) * 3 });
+    });
+  });
+  if (none.length) {
+    txt(c, `모둠 고르는 중 ${none.length}명`, x0, bot + 28, 24, '#7a4a12', 'left');
+    none.slice(0, 22).forEach((id, k) => drawChar(c, x0 + 230 + k * 44, bot + 50, 14, S.players[id].c, { face: 'shock', bob: -Math.abs(Math.sin(t * 6 + k)) * 6 }));
+  }
 }

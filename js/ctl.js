@@ -22,8 +22,10 @@ function buildControl(root, ctx) {
   const pr = el('input', { type: 'checkbox', onchange: e => (o.practice = e.target.checked) });
   const kIn = el('input', { type: 'number', min: 1, max: 50, value: 3, class: 'num', onchange: e => (o.k = Math.max(1, parseInt(e.target.value, 10) || 1)) });
   const lvBtns = [1, 2, 3].map(v => el('button', { class: 'lvbtn lv' + v + (o.lv === v ? ' on' : ''), text: ['', '하 · 쉽게', '중 · 보통', '상 · 어렵게'][v], onclick: () => { o.lv = v; lvBtns.forEach((b, k) => b.classList.toggle('on', k + 1 === v)); } }));
-  const dest = el('div', { class: 'cblk' }, [h('여행지 고르기 (누르면 바로 날아가요)'),
+  const dest = el('div', { class: 'cblk' }, [h('난이도와 여행지 고르기 (누르면 바로 날아가요)'),
     el('div', { class: 'lvrow' }, [el('span', { text: '난이도' }), ...lvBtns]),
+    grid]);
+  const more = el('div', { class: 'cblk' }, [h('세부 설정 (필요할 때만)'),
     el('div', { class: 'opts' }, [lab('연습판', pr),
       lab('문제 출처', sel('src', [['default', '기본 문제'], ['mine', '내 문제'], ['shared', '공용 창고'], ['mix', '모두 섞어서']])),
       lab('문제·판 수', sel('n', [[0, '게임 기본값'], [1, '1'], [3, '3'], [5, '5'], [8, '8'], [10, '10'], [15, '15'], [20, '20']])),
@@ -34,7 +36,7 @@ function buildControl(root, ctx) {
       lab('땅따먹기 맵', sel('theme', [['', '무작위'], ['city', '흑백 도시'], ['desert', '사막'], ['sea', '바닷속'], ['night', '밤하늘']])),
       lab('지렁이 충돌', sel('collide', [['true', '켜기'], ['false', '끄기']])),
       lab('틀린 곳', sel('spots', [[0, '난이도대로'], [3, '3곳'], [5, '5곳'], [7, '7곳']])),
-      lab('구슬 경주', sel('mode', [['race', '경주 모드'], ['lottery', '행운 추첨']])), lab('당첨 인원', kIn)]), grid]);
+      lab('구슬 경주', sel('mode', [['race', '경주 모드'], ['lottery', '행운 추첨']])), lab('당첨 인원', kIn)])]);
 
   const bStart = btn('시작', () => send({ t: 'start' }), 'pri'), bPause = btn('일시정지', () => send({ t: 'pause' })), bReveal = btn('정답 공개', () => send({ t: 'reveal' }), 'pri');
   const bNext = btn('다음', () => send({ t: 'next' }), 'pri'), bLook = btn('돌아보기!', () => send({ t: 'look' }), 'warn'), bEnd = btn('지금 끝내고 결과 보기', () => send({ t: 'end' })), bMap = btn('지도로 돌아가기', () => send({ t: 'map' }));
@@ -45,12 +47,27 @@ function buildControl(root, ctx) {
   const game = el('div', { class: 'cblk' }, [h('게임 진행'), el('div', { class: 'row wrap' }, [bStart, bStop, bCan, bPause, bReveal, bNext, bLook, bEnd, bMap]), secret]);
 
   const plist = el('div', { class: 'plist' });
-  const people = el('div', { class: 'cblk' }, [h('참가자와 팀'), el('div', { class: 'row wrap' }, [bQr, el('span', { class: 'hint', text: '중간에 나갔다 온 친구, 늦게 온 친구는 이 QR로 들어와요. 지도 화면에서는 저절로 보여요.' })]), el('div', { class: 'row' }, [lab('팀 수', sel('nteams', [[2, '2팀'], [3, '3팀'], [4, '4팀']])), btn('팀 자동 편성', () => send({ t: 'teams', n: o.nteams }))]), plist]);
+  // 모둠 편성: 켜면 학생이 폰에서 모둠을 직접 고른다(2~6모둠). 선생님은 목록에서 한 명씩 바꾸거나 자동으로 나눌 수 있다
+  const bTsel = btn('', () => send({ t: 'tsel', on: !(S.pub.tsel && S.pub.tsel.on), n: o.nteams }), 'pri');
+  const bTlock = btn('', () => send({ t: 'tsel', on: true, n: o.nteams, lock: !(S.pub.tsel && S.pub.tsel.lock) }));
+  const nSel = sel('nteams', [[2, '2모둠'], [3, '3모둠'], [4, '4모둠'], [5, '5모둠'], [6, '6모둠']]);
+  nSel.addEventListener('change', () => { if (S.pub.tsel && S.pub.tsel.on) send({ t: 'tsel', on: true, n: o.nteams, lock: !!S.pub.tsel.lock }); });
+  const tInfo = el('div', { class: 'hint' });
+  const pCount = el('summary', { text: '참가자 목록' });
+  const people = el('div', { class: 'cblk' }, [h('참가자와 모둠'),
+    el('div', { class: 'row wrap' }, [bQr, el('span', { class: 'hint', text: '중간에 나갔다 온 친구, 늦게 온 친구는 이 QR로 들어와요. 지도 화면에서는 저절로 보여요.' })]),
+    el('div', { class: 'row wrap' }, [bTsel, lab('모둠 수', nSel), bTlock, btn('자동으로 고르게 나누기', () => send({ t: 'teams', n: o.nteams }))]), tInfo,
+    el('details', { class: 'plbox' }, [pCount, el('div', { class: 'hint', text: '모둠을 바꾸려면 이름 옆 칸을 고르세요. ✏️ 이름 다시 = 내보낸 뒤 새 이름으로 다시 들어오게 해요. 🚫 강퇴 = 이 방에 다시 못 들어와요.' }), plist])]);
   const letter = el('input', { type: 'text', maxlength: 80, placeholder: '예: 한 학기 동안 고마웠어' });
   const fin = el('div', { class: 'cblk' }, [h('마무리'), lab('편지 끝에 붙일 한마디', letter), el('div', { class: 'row' }, [btn('한마디 저장', () => send({ t: 'letter', text: letter.value })), btn('행사 마치기 (교실로 돌아오기)', () => send({ t: 'finish' }), 'pri')])]);
   const test = el('div', { class: 'cblk' }, [h('시험용 (실제 학생이 아닌 가상 참가자)'), el('div', { class: 'row' }, [btn('가상 참가자 10명 넣기', () => send({ t: 'bots', n: 10 })), btn('가상 참가자 지우기', () => send({ t: 'nobots' }))])]);
-  root.replaceChildren(status, lobby, dest, game, people, fin, test);
+  root.replaceChildren(status, lobby, people, dest, game, fin, more, test);
   const show = (n, v) => (n.style.display = v ? '' : 'none');
+  const teamPick = (id, tm) => {
+    const n = Math.max(2, (S.pub.tsel && S.pub.tsel.n) || o.nteams || 4), s2 = el('select', { class: 'tm', onchange: e => send({ t: 'team', pid: id, tm: e.target.value === '' ? null : +e.target.value }) });
+    s2.append(el('option', { value: '', text: '모둠 없음' })); for (let k = 0; k < n; k++) s2.append(el('option', { value: k, text: TEAM[k].s + ' ' + TEAM[k].n }));
+    s2.value = tm != null && tm < n ? String(tm) : ''; if (tm != null && TEAM[tm]) s2.style.background = TEAM[tm].c; return s2;
+  };
   let pkey = '', skey = '';
   const warn = () => ctx.screen ? el('div', { class: 'err', text: '이 서랍은 전광판에 비쳐요. 노트북 조종판 창이나 선생님 폰에서 하세요.' }) : null;
 
@@ -77,7 +94,12 @@ function buildControl(root, ctx) {
     const g = GAMES[P.gid], where = { lobby: '입장 대기', map: '지도에서 여행지 고르는 중', fly: '이동 중', game: g ? g.place + ' · ' + g.name + (P.lv ? ' · 난이도 ' + LVNAME[P.lv] : '') : '', end: '행사 마침' }[P.scene] || '';
     status.textContent = `방 ${ctx.code} · ${ids.length}명 · ${where}` + (P.practice && P.scene === 'game' ? ' · 연습판' : '');
     show(lobby, P.scene === 'lobby'); show(dest, P.scene === 'map' || (P.scene === 'game' && P.ph === 'result') || P.scene === 'end');
-    show(game, P.scene === 'game'); show(fin, P.scene !== 'lobby');
+    show(game, P.scene === 'game'); show(fin, P.scene !== 'lobby'); show(more, P.scene === 'map' || P.scene === 'lobby' || (P.scene === 'game' && P.ph === 'result') || P.scene === 'end');
+    const ts = P.tsel || {}; if (ts.on && ts.n && document.activeElement !== nSel && String(ts.n) !== nSel.value) { o.nteams = ts.n; nSel.value = String(ts.n); }
+    bTsel.textContent = ts.on ? '👥 모둠 편성 ON (끄기)' : '👥 모둠 편성 OFF (켜기)'; bTsel.className = 'b' + (ts.on ? ' pri' : '');
+    show(bTlock, !!ts.on); bTlock.textContent = ts.lock ? '🔓 다시 고르게 열기' : '🔒 모둠 고르기 마감';
+    tInfo.textContent = ts.on ? (ts.lock ? '마감됨: 학생은 모둠을 바꿀 수 없어요. 아직 못 고른 친구는 자동으로 넣었어요.' : '학생 폰에 모둠 고르기 버튼이 떠요. 교실 화면에 모둠별로 모여 보여요.') : '모둠 편성을 켜면 학생이 폰에서 모둠을 직접 골라요. (땅따먹기 같은 모둠 게임은 꺼져 있어도 자동으로 나눠요)';
+    pCount.textContent = `참가자 목록 (${ids.length}명) · 눌러서 펼치기`;
     show(bStart, P.ph === 'intro'); show(bPause, P.ph === 'play' || (P.gid === 'ox' && P.ph === 'reveal')); bPause.textContent = P.paused ? '계속하기' : '일시정지';
     show(bStop, P.gid === 'maze' && P.ph === 'play');
     bQr.textContent = P.qr ? '📱 입장 QR 숨기기' : '📱 입장 QR 전광판에 띄우기'; show(bQr, P.scene && P.scene !== 'lobby');
@@ -87,11 +109,11 @@ function buildControl(root, ctx) {
     show(bCan, !!P.can && P.ph !== 'result' && P.ph !== 'intro'); bCan.textContent = P.canLabel || '다음';
     show(bLook, P.gid === 'red' && P.ph === 'play' && P.manual); show(bEnd, P.ph && P.ph !== 'result');
     const sk = JSON.stringify(S.priv || {}) + P.ph; if (sk !== skey) { skey = sk; drawSecret(); }
-    const key = ids.map(id => id + (S.players[id].tm ?? '') + (S.players[id].hide ? 'h' : '')).join(',');
+    const key = ids.map(id => id + (S.players[id].tm ?? '') + (S.players[id].hide ? 'h' : '')).join(',') + '|' + (ts.n || 0);
     if (key !== pkey) {
       pkey = key;
       plist.replaceChildren(...ids.map(id => { const p = S.players[id], T = p.tm != null ? TEAM[p.tm] : null;
-        return el('div', { class: 'prow' }, [el('span', { class: 'pn', text: p.n + (p.hide ? ' (가려짐)' : '') }), el('button', { class: 'tm', style: T ? 'background:' + T.c : '', text: T ? T.s + ' ' + T.n : '팀 없음', onclick: () => send({ t: 'team', pid: id }) }), btn(p.hide ? '보이기' : '이름 가리기', () => send({ t: 'hide', pid: id }), 'sm'), btn('내보내기', () => send({ t: 'kick', pid: id }), 'sm')]); }));
+        return el('div', { class: 'prow' }, [el('span', { class: 'pn', text: p.n + (p.hide ? ' (가려짐)' : '') }), teamPick(id, p.tm), btn(p.hide ? '보이기' : '이름 가리기', () => send({ t: 'hide', pid: id }), 'sm'), btn('✏️ 이름 다시', () => { if (confirm(`'${p.n}' 학생을 내보낼까요?\n새 이름으로 다시 들어올 수 있어요.`)) send({ t: 'kick', pid: id }); }, 'sm'), btn('🚫 강퇴', () => { if (confirm(`'${p.n}' 학생을 강퇴할까요?\n이 방에는 다시 들어올 수 없어요.`)) send({ t: 'ban', pid: id }); }, 'sm warn')]); }));
     }
   }
   update();

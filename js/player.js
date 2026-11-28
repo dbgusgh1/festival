@@ -46,6 +46,7 @@ async function startPlayer(code) {
   const app = $('#app'), base = 'rooms/' + code; document.body.className = 'phone';
   const uid = await Net.anon(), mine = base + '/players/' + uid;
   if (!(await Net.get(base + '/meta'))) { app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: `${code}번 방을 찾을 수 없어요` }), el('div', { class: 'sub', text: '교실 화면의 방 번호를 다시 확인해 주세요.' }), navLink('처음으로', '?', 'b pri')])); return; }
+  if (await Net.get(base + '/pub/ban/' + uid)) { app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '선생님이 이 방에서 내보냈어요' }), el('div', { class: 'sub', text: '이 방에는 다시 들어올 수 없어요. 궁금한 점은 선생님께 말씀드려요.' })])); return; }
   let me = await Net.get(mine);
   if (!me || !me.n) {
     // 다른 브라우저로 다시 들어온 친구: 나가 있는 캐릭터 중에서 내 캐릭터를 고르면 점수·기록을 이어 간다
@@ -73,6 +74,14 @@ async function startPlayer(code) {
   Net.set(mine + '/on', true); Net.gone(mine + '/on', false);
 
   /* ── 본 화면 ── */
+  const tpick = el('div', { id: 'tpick', class: 'hidden' }); let tpKey = '';
+  const drawTpick = ts => {   // 모둠 고르기: 누르면 그 모둠으로 들어가고, 마감 전까지는 다시 바꿀 수 있다
+    const n = ts.n || 4, mine2 = me.tm, key = n + '|' + mine2 + '|' + (ts.cnt || []).join(',') + '|' + !!ts.lock;
+    if (key === tpKey) return; tpKey = key;
+    tpick.replaceChildren(el('div', { class: 'tph', text: ts.lock ? '모둠이 정해졌어요' : mine2 != null && mine2 < n ? '내 모둠! 마감 전에는 바꿀 수 있어요' : '👥 내 모둠을 골라요' }),
+      el('div', { class: 'tpg' }, Array.from({ length: n }, (_, k) => el('button', { class: 'tpb' + (mine2 === k ? ' on' : ''), style: `background:${TEAM[k].c};border-color:${TEAM[k].d}`, disabled: ts.lock || null,
+        text: `${TEAM[k].s} ${TEAM[k].n} · ${(ts.cnt || [])[k] || 0}명`, onclick: () => { me.tm = k; Net.set(mine + '/tm', k); tpKey = ''; } }))));
+  };
   const pv = el('canvas', { id: 'pv' }), pask = el('div', { id: 'pask', class: 'hidden' }), big = el('div', { class: 'big' }), sub = el('div', { class: 'sub' }), msg = el('div', { id: 'pmsg' }, [big, sub]);
   const toast = el('div', { id: 'ptoast' }), knob = el('div', { id: 'pknob' }), jbase = el('div', { id: 'pbase' }, [knob]), joy = el('div', { id: 'pjoy' }, [jbase, el('div', { class: 'jhint', text: '여기를 밀어서 움직여요' })]);
   const nick = el('b', { text: me.n }), score = el('span', { text: '0점' }), place = el('div', { id: 'pplace' });
@@ -83,7 +92,7 @@ async function startPlayer(code) {
   const fsBtn = el('button', { id: 'pfs', title: '전체화면', text: '⛶', onclick: () => FS.toggle() }); if (!FS.ok()) fsBtn.style.display = 'none';
   let rlArm = 0; const rlBtn = el('button', { id: 'preload', text: '🔄 새로고침', onclick: () => { if (performance.now() - rlArm < 3000) { rlBtn.textContent = '다시 들어가는 중…'; location.reload(); return; } rlArm = performance.now(); rlBtn.textContent = '한 번 더 누르면 새로고침'; rlBtn.classList.add('arm'); setTimeout(() => { if (performance.now() - rlArm >= 2900) { rlBtn.textContent = '🔄 새로고침'; rlBtn.classList.remove('arm'); } }, 3000); } });   // 조이스틱 옆이라 실수로 눌리지 않게 두 번 눌러야 한다   // 렉이 걸리면 눌러요: 같은 캐릭터·점수로 다시 들어온다
   document.addEventListener('fullscreenchange', () => (fsBtn.textContent = FS.on() ? '🗗' : '⛶'));
-  app.replaceChildren(el('div', { id: 'ptop' }, [nick, score, place, fsBtn]), rlBtn, el('div', { id: 'pmid' }, [pv, pask, msg]), joy, toast, overlay, netBar);
+  app.replaceChildren(el('div', { id: 'ptop' }, [nick, score, place, fsBtn]), rlBtn, el('div', { id: 'pmid' }, [pv, pask, tpick, msg]), joy, toast, overlay, netBar);
   let hbAt = performance.now(), conn = true, lostAt = 0, kickAt = 0;
   Net.on(base + '/meta/hb', () => (hbAt = performance.now()));
   Net.conn(v => { conn = v; if (!v) lostAt = performance.now(); });
@@ -100,7 +109,7 @@ async function startPlayer(code) {
   Net.on(base + '/st', v => { wormFix(v); if (v && v.w && S.st && S.st.w) { if (!v.ob && S.st.ob) v.ob = S.st.ob; if (!v.mn && S.st.mn) v.mn = S.st.mn; } S.st = v; });
   Net.on(base + '/grid', v => (S.grid = v));
   Net.on(base + '/img', v => { S.img = v; if (env.diff) env.diff.setImg(v); });
-  Net.on(base + '/players', v => { S.players = v || {}; const m = S.players[uid]; if (m) me = m; else if (joined) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '방에서 나왔어요' }), navLink('다시 들어가기', '?r=' + code, 'b pri')])); } });
+  Net.on(base + '/players', v => { S.players = v || {}; const m = S.players[uid]; if (m) me = m; else if (joined && S.pub.ban && S.pub.ban[uid]) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '선생님이 이 방에서 내보냈어요' }), el('div', { class: 'sub', text: '이 방에는 다시 들어올 수 없어요. 궁금한 점은 선생님께 말씀드려요.' })])); } else if (joined) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '방에서 나왔어요' }), navLink('다시 들어가기', '?r=' + code, 'b pri')])); } });
   Net.on(base + '/sc/' + uid, v => (score.textContent = (v || 0) + '점'));
   Net.on(base + '/pv/' + uid, v => {
     if (!v || v.ts === lastTs) return; lastTs = v.ts;
@@ -264,7 +273,8 @@ async function startPlayer(code) {
       const jm = Math.hypot(jv.x, jv.y);
       drawChar(c, pv.width / 2, pv.height / 2, s, me.c, { hat: hatBy, face: P.scene === 'end' || lastOx === 'right' ? 'laugh' : lastOx === 'fell' ? 'shock' : 'smile', cheer: P.scene === 'end' || lastOx === 'right', walk: jm, dir: jm > 0.15 ? Math.atan2(jv.y, jv.x) : null, bob: jm > 0.15 ? 0 : -Math.abs(Math.sin(t * 3)) * s * 0.15, team: P.gid === 'terr' && P.scene === 'game' && me.tm != null ? me.tm : null });
     }
-    if (P.scene === 'lobby') { B = '입장 완료!'; U = '교실 화면에서 내 캐릭터를 찾아보세요'; }
+    const tsOn = P.scene === 'lobby' && P.tsel && P.tsel.on; tpick.classList.toggle('hidden', !tsOn); if (tsOn) drawTpick(P.tsel);
+    if (P.scene === 'lobby') { B = tsOn ? '' : '입장 완료!'; U = tsOn ? '' : '교실 화면에서 내 캐릭터를 찾아보세요'; }
     else if (P.scene === 'map') { B = '다음 여행지는?'; U = '선생님이 지도를 보고 있어요'; }
     else if (P.scene === 'fly') { B = g ? `${g.place}(으)로 날아가는 중` : ''; U = '열기구 꽉 잡아요'; }
     else if (P.scene === 'end') { B = '여행 끝!'; U = '교실에 돌아왔어요'; }
