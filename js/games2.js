@@ -385,8 +385,10 @@ const GAMEDEF = {
   /* ═════ 07 사진 확대 탐정 ═════ */
   zoom: {
     setup(ctx) {
-      const mine = ctx.photos('zoom'), defs = ART.ZOOM.map((z, k) => Object.assign({ def: k }, z));
-      let list = ctx.opts.src === 'mine' && mine.length ? mine : ctx.opts.src === 'mix' ? shuffle(defs.concat(mine)) : shuffle(defs);
+      // 기본 문제는 실제 사진(Unsplash 무료 사진). 고른 난이도 사진이 먼저 나온다. 연습판은 가벼운 그림 한 장
+      const mine = ctx.photos('zoom'), lv = LVOF(ctx);
+      const defs = ctx.practice ? shuffle(ART.ZOOM.map((z, k) => Object.assign({ def: k }, z))) : shuffle(ZOOM_PHOTOS.filter(p => p.lv === lv)).concat(shuffle(ZOOM_PHOTOS.filter(p => p.lv !== lv)));
+      let list = ctx.opts.src === 'mine' && mine.length ? mine : ctx.opts.src === 'mix' ? shuffle(defs.slice(0, 6).concat(mine)) : defs;
       list = list.slice(0, ctx.practice ? 1 : (ctx.opts.n || 3));
       return { list, i: -1, tot: {}, cv: document.createElement('canvas') };
     },
@@ -394,7 +396,8 @@ const GAMEDEF = {
     async item(ctx, g) {
       g.i++; if (g.i >= g.list.length) return ctx.done();
       const it = g.list[g.i]; g.cv.width = 1600; g.cv.height = 900; const c = g.cv.getContext('2d');
-      if (it.draw) it.draw(c); else { const img = await ctx.loadImg(it.id); if (img) ART.cover(c, img); else { c.fillStyle = '#333'; c.fillRect(0, 0, 1600, 900); } }
+      if (it.photo) { const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = it.photo; }); if (img) ART.cover(c, img); else { c.fillStyle = '#333'; c.fillRect(0, 0, 1600, 900); } }
+      else if (it.draw) it.draw(c); else { const img = await ctx.loadImg(it.id); if (img) ART.cover(c, img); else { c.fillStyle = '#333'; c.fillRect(0, 0, 1600, 900); } }
       g.done = {}; g.stage = 0; this.stage(ctx, g);
     },
     stage(ctx, g) {
@@ -730,3 +733,19 @@ var DIFF_PHOTOS = {
     { x: 188, y: 455, r: 32 }    // 둘째 칸 하얀 작은 병 두 개가 없어짐
   ] }
 };
+
+/* 사진 확대 탐정 기본 사진 (Unsplash 무료 사진, 1600x900). cx, cy = 첫 단서 가운데, w = 단서마다 보이는 폭(전체 대비) */
+var ZOOM_PHOTOS = [
+  // 하: 모양이 조금 보여요
+  { photo: 'img/zoom/soccer.jpg', ans: '축구공', alts: ['축구', '사커볼', '축구 공'], cx: 790, cy: 380, w: [0.1, 0.35, 1], lv: 1 },
+  { photo: 'img/zoom/tennis.jpg', ans: '테니스공', alts: ['테니스', '테니스 공'], cx: 700, cy: 330, w: [0.1, 0.35, 1], lv: 1 },
+  { photo: 'img/zoom/watermelon.jpg', ans: '수박', alts: ['수박 조각'], cx: 700, cy: 333, w: [0.1, 0.35, 1], lv: 1 },
+  // 중: 무늬와 색만 보여요
+  { photo: 'img/zoom/basketball.jpg', ans: '농구공', alts: ['농구', '농구 공'], cx: 1000, cy: 480, w: [0.08, 0.3, 1], lv: 2 },
+  { photo: 'img/zoom/strawberry.jpg', ans: '딸기', alts: ['스트로베리'], cx: 800, cy: 400, w: [0.08, 0.3, 1], lv: 2 },
+  { photo: 'img/zoom/pineapple.jpg', ans: '파인애플', alts: ['파인 애플'], cx: 800, cy: 433, w: [0.08, 0.3, 1], lv: 2 },
+  // 상: 질감만 보여요
+  { photo: 'img/zoom/zebra.jpg', ans: '얼룩말', alts: ['얼룩 말'], cx: 500, cy: 433, w: [0.07, 0.28, 1], lv: 3 },
+  { photo: 'img/zoom/golf.jpg', ans: '골프공', alts: ['골프', '골프 공'], cx: 720, cy: 215, w: [0.07, 0.28, 1], lv: 3 },
+  { photo: 'img/zoom/cat.jpg', ans: '고양이', alts: ['검은 고양이', '검은고양이', '냥이', '고양이 눈'], cx: 1100, cy: 250, w: [0.07, 0.28, 1], lv: 3 }
+];
