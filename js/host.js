@@ -310,6 +310,7 @@ async function startHost(code) {
         else if (e.t === 'item') { tell(e.id, { k: 'item', it: e.k }); FX.ring(...terrToScreen(e.x, e.y), '#ffd400', 46); if (e.k === 'paint') FX.burst(...terrToScreen(e.x, e.y), 24, [TEAM[sim.p[e.id].tm].c, '#fff', '#ff9ad5']); beep(1100, 0.06); }
         else if (e.t === 'slowed') tell(e.id, { k: 'slowed' });
         else if (e.t === 'warp') { FX.ring(...terrToScreen(e.x, e.y), '#b26bff', 40); tell(e.id, { k: 'warp' }); }
+        else if (e.t === 'cap' && e.st >= 3) { const [sx, sy] = terrToScreen(e.x, e.y); FX.pop(sx, sy - 60, `땅 ${e.st}칸 빼앗음!`, '#e63946', Math.min(48, 26 + e.st / 5)); beep(520, 0.12, 'square'); if (e.n >= 6) FX.pop(sx, sy - 22, '+' + e.n + '칸', TEAM[sim.p[e.id].tm].d, 26); }
         else if (e.t === 'cap' && e.n >= 6) { FX.pop(terrToScreen(e.x, e.y)[0], terrToScreen(e.x, e.y)[1] - 26, '+' + e.n + '칸', TEAM[sim.p[e.id].tm].d, Math.min(52, 24 + e.n / 6)); if (e.n >= 40) { FX.burst(...terrToScreen(e.x, e.y), 20, [TEAM[sim.p[e.id].tm].c, '#fff', '#ffd400']); beep(990, 0.1); } }
       }
       else if (gid === 'worm') { if (e.t === 'die') { stat(e.id, 'die'); tell(e.id, { k: 'die', why: e.why, life: e.life, out: e.out }); if (e.out) FX.pop(e.x * W3, e.y * W3 - 30, nameOf(S.players[e.id]) + ' 탈락', '#e63946', 30); FX.burst(e.x * W3, e.y * W3, 18); } else if (e.t === 'big') FX.pop(e.x * W3, e.y * W3 - 20, '+4', '#e6398b', 30); }

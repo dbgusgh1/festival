@@ -406,7 +406,23 @@
       const pl = { id, idx: this.list.length, tm, x: 0, y: 0, cells: [], bolt: 0, shield: 0, slow: 0, inv: 0, pcd: 0 };
       this.list.push(pl); this.p[id] = pl; this.spawn(pl);
     }
+    // 이전 칸 → 지금 칸 사이에 건너뛴 칸들을 순서대로 지나간 것으로 처리한다(실제 이동처럼 가로 먼저, 막히면 세로 먼저)
+    bridge(pl, a, b) {
+      let x = a % GW, y = (a / GW) | 0; const x1 = b % GW, y1 = (b / GW) | 0, dx = x1 - x, dy = y1 - y;
+      if (Math.abs(dx) + Math.abs(dy) <= 1 || Math.abs(dx) > 8 || Math.abs(dy) > 8) return;
+      const xFirst = !dx || !dy || this.tile[y * GW + x1] !== 1;
+      while (x !== x1 || y !== y1) {
+        if (xFirst ? x !== x1 : y === y1) x += Math.sign(x1 - x); else y += Math.sign(y1 - y);
+        const m = y * GW + x; if (m === b) break;
+        if (this.tile[m] === 1) continue;
+        const ti = this.trail[m];
+        if (ti >= 0 && this.list[ti].tm !== pl.tm) this.cut(this.list[ti], pl.id, 'step');
+        if (this.own[m] === pl.tm) { if (pl.cells.length) this.capture(pl); }
+        else { if (this.trail[m] === -1) this.trail[m] = pl.idx; if (!pl.cells.includes(m)) pl.cells.push(m); }
+      }
+    }
     spawn(pl) {
+      pl.pc = null;   // 다시 태어나면 '이전 칸' 기록을 지운다
       const [bx, by] = this.map.bases[pl.tm];
       pl.x = (bx + 1 + this.r() * (BASE - 2)) * CELL; pl.y = (by + 1 + this.r() * (BASE - 2)) * CELL; pl.inv = Math.max(pl.inv, 1);
     }
@@ -422,11 +438,18 @@
       const x = v.x | 0, y = v.y | 0;
       this.clearTrail(v); this.spawn(v); this.ev.push({ t: 'cut', id: v.id, by, why, x, y });
     }
-    claimCell(c, tm) { if (this.tile[c] === 1 || this.own[c] !== -1) return 0; this.own[c] = tm; return 1; }
+    // 칸 차지: 빈 땅은 물론 상대 팀 땅도 빼앗는다(steal). 단, 각 팀 출발 기지 칸은 보호한다(다시 태어날 자리)
+    isBaseCell(c) { if (!this.baseOf) { this.baseOf = new Int8Array(GW * GH).fill(-1); this.map.bases.forEach(([bx, by], tm) => { for (let y = by; y < by + BASE; y++) for (let x = bx; x < bx + BASE; x++) this.baseOf[y * GW + x] = tm; }); } return this.baseOf[c] >= 0; }
+    claimCell(c, tm, steal) {
+      const o = this.own[c];
+      if (this.tile[c] === 1 || o === tm) return 0;
+      if (o !== -1) { if (!steal || this.isBaseCell(c)) return 0; this.stolen = (this.stolen || 0) + 1; }
+      this.own[c] = tm; return 1;
+    }
     capture(pl) {
       const tm = pl.tm, own = this.own;
-      let gained = 0;
-      for (const c of pl.cells) gained += this.claimCell(c, tm);
+      let gained = 0; this.stolen = 0;
+      for (const c of pl.cells) gained += this.claimCell(c, tm, true);   // 상대 땅 위에 그은 선도 내 땅이 된다
       this.clearTrail(pl);
       // 맵 가장자리에서 시작해 우리 팀 땅을 넘지 못하는 물을 붓는다. 물이 닿지 않은 빈 칸이 둘러싸인 칸이다.
       const seen = new Uint8Array(GW * GH), q = [];
@@ -438,13 +461,13 @@
         if (x > 0) push(c - 1); if (x < GW - 1) push(c + 1);
         if (y > 0) push(c - GW); if (y < GH - 1) push(c + GW);
       }
-      for (let c = 0; c < GW * GH; c++) if (!seen[c]) gained += this.claimCell(c, tm);
-      if (gained) this.gained(pl, gained);
+      for (let c = 0; c < GW * GH; c++) if (!seen[c]) gained += this.claimCell(c, tm, true);   // 둘러싼 안쪽은 상대 땅이어도 빼앗는다
+      if (gained) this.gained(pl, gained, this.stolen);
     }
-    gained(pl, n) {
+    gained(pl, n, st) {
       this.gridVer++;
       this.items = this.items.filter(it => this.own[it.c] === -1);
-      this.ev.push({ t: 'cap', id: pl.id, n, x: pl.x | 0, y: pl.y | 0 });
+      this.ev.push({ t: 'cap', id: pl.id, n, st: st || 0, x: pl.x | 0, y: pl.y | 0 });
     }
     paintBomb(pl) {
       const cx = (pl.x / CELL) | 0, cy = (pl.y / CELL) | 0; let n = 0;
@@ -480,6 +503,8 @@
     }
     inBase(x, y) { const cx = (x / CELL) | 0, cy = (y / CELL) | 0; return this.map.bases.some(([bx, by]) => cx >= bx - 1 && cy >= by - 1 && cx < bx + BASE + 1 && cy < by + BASE + 1); }
     step(dt, inputs) {
+      // 교실 컴퓨터가 잠깐 버벅여 한 번에 긴 시간이 오면, 작은 걸음 여러 번으로 나눈다(칸을 건너뛰어 땅이 덜 칠해지는 것 방지)
+      if (dt > 0.035) { const k = Math.min(40, Math.ceil(dt / 0.03)); for (let s = 0; s < k; s++) this.step(dt / k, inputs); return; }
       if (this.ph !== 'play') return;
       this.left -= dt;
       this.itemT -= dt;
@@ -493,12 +518,15 @@
         const nx = clamp(pl.x + i.x * sp * dt, 4, TW - 4), ny = clamp(pl.y + i.y * sp * dt, 4, TH - 4);
         if (!this.solid(nx, pl.y)) pl.x = nx;
         if (!this.solid(pl.x, ny)) pl.y = ny;
-        let c = ((pl.y / CELL) | 0) * GW + ((pl.x / CELL) | 0);
-        // 포털: 짝 포털로 순간 이동
+        let c = ((pl.y / CELL) | 0) * GW + ((pl.x / CELL) | 0); const c0 = c;
         if (pl.pcd <= 0) for (const [a, b] of this.map.portals) {
           const to = c === a ? b : c === b ? a : -1;
           if (to >= 0) { pl.x = (to % GW + 0.5) * CELL; pl.y = (((to / GW) | 0) + 0.5) * CELL; pl.pcd = 1.6; this.ev.push({ t: 'warp', id: pl.id, x: pl.x | 0, y: pl.y | 0 }); c = to; break; }
         }
+        // 빠르게 또는 대각선으로 움직여 칸을 건너뛰면, 건너뛴 칸도 지나간 것으로 친다.
+        // (대각선 틈이 있으면 둘러싼 안쪽 계산이 그 틈으로 새어 나가 동그라미 가운데가 안 채워졌다)
+        const pc = pl.pc; pl.pc = c;
+        if (pc != null && c === c0 && pc !== c) this.bridge(pl, pc, c);
         // 상대의 닫히지 않은 선을 밟았는가
         const ti = this.trail[c];
         if (ti >= 0 && this.list[ti].tm !== pl.tm) this.cut(this.list[ti], pl.id, 'step');
