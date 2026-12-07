@@ -62,7 +62,11 @@ function buildControl(root, ctx) {
   const letter = el('input', { type: 'text', maxlength: 80, placeholder: '예: 한 학기 동안 고마웠어' });
   const fin = el('div', { class: 'cblk' }, [h('마무리'), lab('편지 끝에 붙일 한마디', letter), el('div', { class: 'row' }, [btn('한마디 저장', () => send({ t: 'letter', text: letter.value })), btn('행사 마치기 (교실로 돌아오기)', () => send({ t: 'finish' }), 'pri')])]);
   const test = el('div', { class: 'cblk' }, [h('시험용 (실제 학생이 아닌 가상 참가자)'), el('div', { class: 'row' }, [btn('가상 참가자 10명 넣기', () => send({ t: 'bots', n: 10 })), btn('가상 참가자 지우기', () => send({ t: 'nobots' }))])]);
-  root.replaceChildren(status, lobby, game, people, dest, fin, more, test);
+  // 배경음악(v3.6): 소리는 전광판 컴퓨터에서 난다. 켜고 끄기·크기만 여기서
+  const bBgm = btn('', () => send({ t: 'bgm' })), bVolDn = btn('🔉 작게', () => send({ t: 'vol', d: -1 }), 'sm'), bVolUp = btn('🔊 크게', () => send({ t: 'vol', d: 1 }), 'sm'), volTxt = el('span', { class: 'hint' });
+  const sound = el('div', { class: 'cblk' }, [h('소리'), el('div', { class: 'row wrap' }, [bBgm, bVolDn, volTxt, bVolUp]),
+    el('div', { class: 'hint', text: '소리는 전광판(교실 화면) 컴퓨터에서 나요. 전광판에 "🔇 소리 켜기"가 보이면 전광판 화면을 한 번 눌러 주세요. 무궁화·박자·초 세기 게임은 음악 없이 해요.' })]);
+  root.replaceChildren(status, lobby, game, sound, people, dest, fin, more, test);
   const show = (n, v) => (n.style.display = v ? '' : 'none');
   const teamPick = (id, tm) => {
     const n = Math.max(2, (S.pub.tsel && S.pub.tsel.n) || o.nteams || 4), s2 = el('select', { class: 'tm', onchange: e => send({ t: 'team', pid: id, tm: e.target.value === '' ? null : +e.target.value }) });
@@ -109,6 +113,7 @@ function buildControl(root, ctx) {
     bNext.textContent = P.gid === 'ox' ? (P.q && P.q.n < P.q.total ? '기다리지 않고 바로 다음 문제' : '바로 결과 보기') : (P.round < P.rounds ? '다음 판' : '결과 보기');
     show(bCan, !!P.can && P.ph !== 'result' && P.ph !== 'intro'); bCan.textContent = P.canLabel || '다음';
     show(bLook, P.gid === 'red' && P.ph === 'play' && P.manual); show(bEnd, P.ph && P.ph !== 'result');
+    const bg = P.bgm || { on: true, v: 7 }; bBgm.textContent = bg.on ? '🎵 배경음악 켜짐 (끄기)' : '🔇 배경음악 꺼짐 (켜기)'; bBgm.className = 'b' + (bg.on ? ' pri' : ''); volTxt.textContent = '크기 ' + bg.v + ' / 10';
     const sk = JSON.stringify(S.priv || {}) + P.ph; if (sk !== skey) { skey = sk; drawSecret(); }
     const key = ids.map(id => id + (S.players[id].tm ?? '') + (S.players[id].hide ? 'h' : '')).join(',') + '|' + (ts.n || 0);
     if (key !== pkey) {

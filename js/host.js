@@ -1,4 +1,12 @@
 /* 교실 화면: 게임의 심판 역할을 한다. 미공개 정답은 이 화면의 메모리에만 있고 학생 폰으로 보내지 않는다. */
+/* 판정 시계(v3.6): 교실 화면 창이 조종판 창에 가려지거나 최소화되면 브라우저가 setInterval을 1초에 1번으로 늦춘다
+   → 게임 전체가 뚝뚝 끊기는 렉. Web Worker가 박자를 보내 주면 가려져도 제 속도로 돈다. 안 되면 예전 방식으로. */
+function hostTicker(ms, alive, fn) {
+  let w = null, h = null;
+  const tick = () => { if (!alive()) { if (w) w.terminate(); clearInterval(h); return; } fn(); };
+  try { w = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},' + ms + ')'], { type: 'text/javascript' }))); w.onmessage = tick; w.onerror = () => { w.terminate(); w = null; h = setInterval(tick, ms); }; }
+  catch (e) { w = null; h = setInterval(tick, ms); }
+}
 async function startHost(code) {
   const base = 'rooms/' + code, app = $('#app');
   document.body.className = 'host';
@@ -15,9 +23,11 @@ async function startHost(code) {
     el('button', { class: 'b link', text: '이 안내 닫기 (⚙ 진행 버튼으로 진행)', onclick: () => { ctlHelp.remove(); } })]);
   const hfs = el('button', { class: 'hbtn', text: '⛶ 전체화면', onclick: () => FS.toggle() }); if (!FS.ok()) hfs.style.display = 'none';
   const hrl = el('button', { class: 'hbtn', text: '🔄 새로고침', onclick: () => { if (confirm('교실 화면을 새로고침할까요?\n방·참가자·점수는 그대로 남고, 지금 하던 게임 한 판만 취소돼요.')) location.reload(); } });
+  // 소리 잠김 안내: 브라우저는 화면을 한 번 눌러야 소리를 낸다. 잠겨 있으면 이 단추가 보인다(누르면 사라짐)
+  const hsnd = el('button', { id: 'hsnd', text: '🔇 소리 켜기 · 화면을 한 번 눌러 주세요', onclick: () => SND.unlock() });
   const hbar = el('div', { id: 'hbar' }, [hfs, hrl]);
   document.addEventListener('fullscreenchange', () => (hfs.textContent = FS.on() ? '🗗 창 모드' : '⛶ 전체화면'));
-  app.replaceChildren(ox3box, cv, qrBox, qrMini, gear, drawer, ctlHelp, hbar);
+  app.replaceChildren(ox3box, cv, qrBox, qrMini, gear, drawer, ctlHelp, hbar, hsnd);
   let ctlSeen = 0; const ctlOn = () => ctlSeen && Net.now() - ctlSeen < 9000;
   const c = cv.getContext('2d');
   const S = { pub: { scene: 'lobby', v: 0 }, st: null, players: {}, grid: null, disp: {}, fallT: {}, born: {}, t: 0, visited: {} };
@@ -36,7 +46,7 @@ async function startHost(code) {
   if (old && old.meta) { scores = old.sc || {}; if (old.pub && old.pub.scene !== 'lobby') S.pub.scene = 'map'; S.pub.letter = (old.pub && old.pub.letter) || ''; }
   else await Net.set(base + '/meta', { owner: Net.uid(), t: t0 });
   const setPub = patch => { Object.assign(S.pub, patch); S.pub.v++; Net.set(base + '/pub', S.pub); ctl.update(); };
-  setPub({});
+  setPub({ bgm: { on: SND.on, v: Math.round(SND.vol * 10) } });
 
   const joinUrl = appUrl('?r=' + code);
   qrBox.append(el('div', { class: 'qrimg', id: 'qrimg' }), el('div', { class: 'qrcode', text: code }), el('div', { class: 'qrurl', text: joinUrl.replace(/^https?:\/\//, '') }));
@@ -46,7 +56,7 @@ async function startHost(code) {
   qrMini.append(el('b', { text: '중간에 들어오기' }), qmImg, el('div', { class: 'qmcode', text: '방 ' + code }));
   if (window.QRCode) new QRCode(qmImg, { text: joinUrl, width: 118, height: 118 }); else qmImg.textContent = joinUrl.replace(/^https?:\/\//, '');
   // 학생 폰에 "교실 화면이 살아 있어요"를 2초마다 알린다(폰은 이게 끊기면 '연결이 늦어요'와 다시 연결 버튼을 보여 준다)
-  setInterval(() => { if (cv.isConnected) Net.set(base + '/meta/hb', Net.now()); }, 2000);
+  hostTicker(2000, () => cv.isConnected, () => Net.set(base + '/meta/hb', Net.now()));
 
   const active = () => Object.keys(S.players).filter(id => S.players[id] && S.players[id].c);
   /* 다시 들어오기: 다른 브라우저로 새로 들어온 학생이 "전에 들어왔던 내 캐릭터"를 고르면(claim)
@@ -81,7 +91,8 @@ async function startHost(code) {
   Net.on(base + '/meta/ctl', v => (ctlSeen = v || 0));
   Net.on(base + '/cmd', v => { if (v && v.ts > t0) cmd(v); });
   Net.on('teachers/' + uid + '/q', v => (store = v || {}));
-  Net.on('shared', v => (shared = v || {}));
+  const loadShared = () => Net.get('shared').then(v => (shared = v || {}), () => { });   // 공용 창고는 여행지로 떠날 때만 새로 받는다(다른 선생님이 올릴 때마다 받지 않게)
+  loadShared();
   Net.get('teachers/' + uid + '/rooms/' + code).then(v => (history = (v && v.games) || []));
   // 학생 폰의 입력(터치·답). 지금 받고 있는 질문(ask.key)에 대한 새 입력만 게임에 넘긴다.
   Net.onChild(base + '/ev', (pid, e) => {
@@ -104,7 +115,12 @@ async function startHost(code) {
       case 'begin': clearTimeout(autoTimer); if (P.scene === 'lobby') setPub({ scene: 'map', auto: null, target: null }); break;
       case 'go': if (GAMES[m.gid] && GAMES[m.gid].ready && P.scene !== 'lobby' && P.scene !== 'fly') fly(m.gid, m.o || {}); break;
       case 'start': if (P.scene === 'game' && (P.ph === 'intro')) countdown(); break;
-      case 'pause': paused = !paused; if (paused) hush(); setPub({ paused }); break;
+      case 'pause':
+        paused = !paused; if (paused) hush();
+        else if (sim && P.gid === 'red' && sim.ph === 'play' && sim.it === 'back') { sim.nextBack(); redIt = null; }   // 노래 도중 멈췄다 풀면 끊긴 노래 대신 새 노래로
+        setPub({ paused }); break;
+      case 'bgm': SND.setOn(m.on != null ? !!m.on : !SND.on); setPub({ bgm: { on: SND.on, v: Math.round(SND.vol * 10) } }); break;
+      case 'vol': SND.setVol(SND.vol + (+m.d || 0) / 10); setPub({ bgm: { on: SND.on, v: Math.round(SND.vol * 10) } }); break;
       case 'qr': setPub({ qr: !P.qr }); break;
       case 'reveal': if (P.gid === 'ox' && P.ph === 'closed' && sim) sim.ph = 'judge'; break;
       case 'close': if (P.gid === 'ox' && P.ph === 'play' && sim) sim.close(); break;
@@ -153,6 +169,7 @@ async function startHost(code) {
 
   /* ── 여행지로 이동 → 게임 준비 ── */
   function fly(gid, o) {
+    if (o && (o.src === 'shared' || o.src === 'mix')) loadShared();
     clearTimeout(timer); clearG(); sim = null; S.st = null; paused = false; opts = o; flyT0 = S.t;
     FX.clear();
     setPub({ scene: 'fly', gid, from: prevPlace, ph: null, q: null, res: null, ans: null, paused: false, practice: !!o.practice, lv: LVOF(o) });
@@ -174,7 +191,7 @@ async function startHost(code) {
       sim = new Sim.OX(ids, { seed, revives: opts.rev != null ? +opts.rev : 1 });
       qs = pr ? [OX_PRACTICE] : ctx.pool('ox', opts.n || 10);
       OX3D.load(); OX3D.reset(); oxBots = {};
-    } else if (gid === 'red') { rounds = pr ? 1 : (opts.n || opts.rounds || 3); sim = new Sim.RedLight(ids, { auto: opts.auto !== false, dur: pr ? 25 : 40, seed, lv }); }
+    } else if (gid === 'red') { rounds = pr ? 1 : (opts.n || opts.rounds || 3); sim = new Sim.RedLight(ids, { auto: opts.auto !== false, dur: pr ? 25 : 40, seed, lv }); RED_FILES.forEach(f => SND.load(f)); }
     else if (gid === 'maze') { sim = new Sim.Maze(ids, { seed, lv, tight: !!+opts.tight, dur: pr ? 45 : (opts.dur || 300) }); mz = [sim.cw, sim.ch, sim.tight ? 1 : 0]; }
     else if (gid === 'terr') {
       const tm = {}, nt4 = Math.min(4, nTeams); ids.forEach(id => (tm[id] = teamOf(id) % nt4));   // 모서리가 4개라 5·6모둠은 1·2모둠과 같은 편
@@ -252,6 +269,7 @@ async function startHost(code) {
     if (res.type === 'solo') res.rows = res.rows.slice(0, 10);
     sim = null; paused = false; pushState(true);
     S.resT = S.t; setPub({ ph: 'result', res, paused: false });
+    SND.sting('fanfare');
   }
   function record(gid, res) {
     const top = res.type === 'team' ? res.rows.slice(0, 3).map(r => TEAM[r.tm].n + '팀') : res.type === 'class' ? [res.big] : (res.rows || res.ids || []).slice(0, 3).map(r => ctx.name(r.id || r));
@@ -300,7 +318,7 @@ async function startHost(code) {
   }
   /* ── 판정 루프: 1초에 20번 계산, 학생 폰으로는 1초에 8번 보낸다 ── */
   let last = performance.now();
-  setInterval(() => {
+  hostTicker(50, () => cv.isConnected, () => {
     const now = performance.now(), dt = Math.min(1, (now - last) / 1000); last = now;
     const P = S.pub;
     if (G && Gs && P.scene === 'game' && !paused && P.ph !== 'intro' && P.ph !== 'count' && P.ph !== 'result') {
@@ -320,7 +338,7 @@ async function startHost(code) {
     const gid = P.gid;
     if (gid === 'red' && P.ph === 'play' && sim.it !== redIt) {
       redIt = sim.it;
-      if (redIt === 'back') redSing(sim.itDur, sim.pat);
+      if (redIt === 'back') redSing(sim.itDur, sim.pat, sim.vo);
       else if (redIt === 'look') { hush(); beep(988, 0.12, 'square'); setTimeout(() => beep(740, 0.2, 'square'), 140); }
       else if (redIt === 'peek') beep(620, 0.08, 'triangle');
     }
@@ -355,7 +373,7 @@ async function startHost(code) {
     }
     else if (gid === 'red' && sim.ph === 'done') { hush(); redIt = null; pushState(true); setPub({ ph: 'roundend' }); }
     else if (sim.ph === 'done') result();
-  }, 50);
+  });
 
   /* 터치·퀴즈·그림 게임(games2.js)이 쓰는 도구 모음 */
   const DEF = { ox: () => OX_DEFAULT, tq: () => TQ_DEFAULT, taste: () => TASTE_DEFAULT, solo: () => SOLO_DEFAULT };
@@ -374,6 +392,11 @@ async function startHost(code) {
       const mine = Object.values((store[type] || {})), sh = Object.values((shared[type] || {})), d = DEF[type]();
       let p = opts.src === 'mine' ? mine : opts.src === 'shared' ? sh : opts.src === 'mix' ? d.concat(mine, sh) : d;
       if (!p.length) p = d;
+      if (type === 'ox') {   // v3.6: O·X 정답 수를 거의 반반으로(4:6 ~ 6:4) → "무조건 O" 작전이 통하지 않게
+        const O = shuffle(p.filter(q => q.a === 'O')), X = shuffle(p.filter(q => q.a !== 'O')), k = Math.min(n, p.length);
+        let nO = Math.round(k / 2) + (((Math.random() * 3) | 0) - 1); nO = Math.max(0, k - X.length, Math.min(k, O.length, nO));
+        return shuffle(O.slice(0, nO).concat(X.slice(0, k - nO)));
+      }
       return shuffle(p).slice(0, n);
     },
     photos: type => Object.entries(store[type] || {}).map(([id, v]) => Object.assign({ id }, v)),
@@ -381,39 +404,68 @@ async function startHost(code) {
     botEv(id, e) { const now = Net.now(); try { G.onEv(ctx, Gs, id, Object.assign({ at: now, ct: now, n: Math.random(), q: S.pub.ask && S.pub.ask.key }, e)); } catch (err) { console.error(err); } }
   };
 
-  /* 무궁화 꽃: 장승이 등을 보이면 "무궁화 꽃이 피었습니다"를 소리 내어 읽는다(브라우저 한국어 음성).
-     한국어 음성이 없는 컴퓨터는 11음 멜로디로 대신한다. 소리는 교실 화면(전광판) 컴퓨터에서만 난다. */
+  /* 무궁화 꽃: 장승이 등을 보이면 "무궁화 꽃이 피었습니다"를 부른다.
+     v3.6: 장승 목소리 파일(sounds/red)을 노래 시간(sim.vo)에 정확히 맞춰 튼다. 파일을 못 불러오면 예전처럼
+     브라우저 한국어 음성 → 그것도 없으면 11음 멜로디로 대신한다. 소리는 교실 화면(전광판) 컴퓨터에서만 난다. */
   let redIt = null;
+  const RED_FILE = k => 'sounds/red/' + k + '.mp3';
+  const RED_FILES = ['n', 'f', 's1', 's2', 'h1', 'h2', 'q1', 'q2'].map(RED_FILE);
   const koVoice = () => { try { return speechSynthesis.getVoices().find(v => /^ko/i.test(v.lang)) || null; } catch (e) { return null; } };
   try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) { }
-  const hush = () => { try { speechSynthesis.cancel(); } catch (e) { } };
-  // 노래 속도(pat)마다 끊어 읽기: [읽을 말, 시작 시점(노래 길이에 대한 비율), 빠르기]
+  const hush = () => { try { speechSynthesis.cancel(); } catch (e) { } SND.hush(); };
+  // 목소리 파일이 없을 때 쓰는 끊어 읽기: [읽을 말, 시작 시점(노래 길이에 대한 비율), 빠르기]
   const RED_SAY = {
     n: [['무궁화 꽃이 피었습니다', 0, 0]],
     s: [['무구웅', 0, 0.9], ['화아 꽃이이', 0.34, 1.0], ['피었습니닷!', 0.74, 2.0]],
-    f: [['무궁화꽃이피었따!', 0, 2.6]]
+    f: [['무궁화꽃이피었따!', 0, 2.6]],
+    h: [['무궁화 꽃이 피었', 0, 1.3], ['습니다!', 0.8, 1.6]],
+    q: [['무궁화꽃이', 0, 2.2], ['피이 었 습니다아', 0.3, 0.8]]
   };
-  function redSing(dur, pat) {
-    const v = koVoice(), ok = () => sim && sim.it === 'back' && S.pub.gid === 'red';
+  function redSing(dur, pat, vo) {
+    const ok = () => sim && sim.it === 'back' && S.pub.gid === 'red';
+    // ① 장승 목소리 파일
+    if (vo && !SND.locked()) {
+      const parts = vo.pat === 'n' || vo.pat === 'f' ? [vo.pat] : [vo.pat + '1', vo.pat + '2'];
+      if (parts.every(k => SND.has(RED_FILE(k)))) {
+        hush(); SND.clip(RED_FILE(parts[0]), 0, vo.rate);
+        if (parts[1]) SND.clip(RED_FILE(parts[1]), vo.at2, vo.rate);
+        return;
+      }
+    }
+    const v = koVoice();
     if (v) { try { hush(); (RED_SAY[pat] || RED_SAY.n).forEach(([say, at, rate]) => setTimeout(() => { if (!ok() && at > 0) return; const u = new SpeechSynthesisUtterance(say); u.lang = 'ko-KR'; u.voice = v; u.rate = rate || Math.max(0.8, Math.min(2.4, 2.1 / Math.max(0.5, dur))); u.pitch = pat === 'f' ? 1.35 : 1.15; u.volume = 1; speechSynthesis.speak(u); }, at * dur * 1000)); return; } catch (e) { } }
-    // 한국어 음성이 없으면 멜로디로: 느리게는 중간에 길게 끌고, 빠르게는 앞 70%에 몰아서 친다
+    // 한국어 음성도 없으면 멜로디로: 느리게는 중간에 길게 끌고, 빠르게는 앞 70%에 몰아서 친다
     const notes = [523, 523, 587, 659, 587, 523, 494, 523, 587, 523, 440];
     const at = pat === 's' ? [0, 0.06, 0.34, 0.42, 0.5, 0.74, 0.78, 0.82, 0.86, 0.9, 0.94] : notes.map((_, k) => k / (notes.length + 0.5) * (pat === 'f' ? 0.7 : 1));
     notes.forEach((f, k) => setTimeout(() => { if (ok()) beep(f, pat === 's' && (k === 1 || k === 4) ? 0.5 : 0.14, 'triangle'); }, at[k] * dur * 1000));
   }
-  function sweep(f1, f2, d, type) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sawtooth'; o.frequency.setValueAtTime(f1, ac.currentTime); o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + d); g.gain.setValueAtTime(0.09, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch (e) { } }
-  addEventListener('pointerdown', () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { } });
-  let ac; function beep(f, d, type) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine'; o.frequency.value = f; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch (e) { } }
+  // 효과음: 소리 모음(SND)의 AudioContext 하나를 같이 쓴다(소리 켜기도 한 번이면 된다)
+  function sweep(f1, f2, d, type) { try { const ac = SND.ctx(); if (!ac || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sawtooth'; o.frequency.setValueAtTime(f1, ac.currentTime); o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + d); g.gain.setValueAtTime(0.09, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d); o.connect(g); g.connect(SND.sfx()); o.start(); o.stop(ac.currentTime + d); } catch (e) { } }
+  function beep(f, d, type) { try { const ac = SND.ctx(); if (!ac || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = type || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.08, t); g.gain.setValueAtTime(0.08, t + Math.max(0, d - 0.02)); g.gain.linearRampToValueAtTime(0, t + d); o.connect(g); g.connect(SND.sfx()); o.start(t); o.stop(t + d + 0.01); } catch (e) { } }   // 끝을 살짝 줄여 '틱' 소리가 나지 않게
+  /* 배경음악: 장면마다 어울리는 곡. 무궁화(목소리·정적이 게임)·박자 맞추기·초 세기(박자가 힌트가 됨)는 음악 없음 */
+  const BGM_NONE = { red: 1, beat: 1, ten: 1 }, BGM_ACTION = { maze: 1, terr: 1, worm: 1, mole: 1, marble: 1 };
+  const bgmFor = P => {
+    if (P.paused) return null;
+    if (P.scene === 'lobby' || P.scene === 'map' || P.scene === 'fly') return 'lobby';
+    if (P.scene === 'end') return 'finale';
+    if (P.scene !== 'game') return null;
+    if (P.ph === 'result') return S.t - (S.resT || 0) > 5.5 ? 'lobby' : null;   // 팡파레가 끝난 뒤에 잔잔히
+    if (BGM_NONE[P.gid]) return null;
+    return BGM_ACTION[P.gid] ? 'action' : 'quiz';
+  };
+  SND.preload(['lobby', 'fanfare']);
 
   /* ── 그리기 ── */
   function fit() { const s = Math.min(innerWidth / 1600, innerHeight / 900); cv.style.width = 1600 * s + 'px'; cv.style.height = 900 * s + 'px'; Object.assign(ox3box.style, { left: (innerWidth - 1600 * s) / 2 + 'px', top: (innerHeight - 900 * s) / 2 + 'px', width: 1600 * s + 'px', height: 900 * s + 'px' }); qrBox.style.transform = `scale(${s})`; qrBox.style.left = (innerWidth - 1600 * s) / 2 + 60 * s + 'px'; qrBox.style.top = (innerHeight - 900 * s) / 2 + 250 * s + 'px'; qrMini.style.transform = `scale(${s})`; qrMini.style.left = (innerWidth - 1600 * s) / 2 + 888 * s + 'px'; qrMini.style.top = (innerHeight - 900 * s) / 2 + 688 * s + 'px'; }
   addEventListener('resize', fit); fit();
-  let lastCount = -1; const host = { con: null };
+  let lastCount = -1; const host = { con: null, lk: null, bg: undefined };
   function frame(ms) {
     S.t = ms / 1000; const P = S.pub, t = S.t; LERP.frame++; LERP.ts = null;
     qrBox.style.display = P.scene === 'lobby' ? '' : 'none';
     qrMini.style.display = P.scene !== 'lobby' && P.scene !== 'fly' && (P.scene === 'map' || P.qr) ? '' : 'none';
-    if (P.scene !== 'lobby' && ctlHelp.isConnected) ctlHelp.remove();   // 입장이 끝나면 안내는 저절로 닫힌다(⚙ 진행 서랍에도 같은 버튼이 있다)
+    if (P.scene !== 'lobby' && ctlHelp.isConnected) ctlHelp.remove();
+    const lk = SND.locked(); if (lk !== host.lk) { host.lk = lk; hsnd.style.display = lk ? '' : 'none'; }
+    const bg = bgmFor(P); if (bg !== host.bg && !lk) { host.bg = bg; SND.bgm(bg); }   // 입장이 끝나면 안내는 저절로 닫힌다(⚙ 진행 서랍에도 같은 버튼이 있다)
     const con = ctlOn(); if (con !== host.con) { host.con = con; gear.style.display = con ? 'none' : ''; if (con) { drawer.classList.add('hidden'); if (ctlHelp.isConnected) ctlHelp.remove(); } }
     c.setTransform(1, 0, 0, 1, 0, 0); c.save(); FX.pre(c);
     if (!(P.scene === 'game' && P.gid === 'ox')) OX3D.detach();

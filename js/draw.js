@@ -503,7 +503,15 @@ function drawOX2D(c, S, failed) {
 
 /* ══════════ 10 무궁화 꽃 — 체육관 ══════════ */
 // 노래 속도마다 화면에 나오는 글자(진행에 맞춰 한 글자씩 나온다. 물결이 많을수록 길게 끈다)
-const RED_CHANT = { n: '무궁화 꽃이 피었습니다', s: '무궁~~~~화 꽃이~~~~ 피었습니닷!', f: '무궁화 꽃이 피었~#@$다!' };
+// | 는 목소리 두 조각의 경계(화면에는 안 나온다). 앞 조각이 끝나면 글자도 멈췄다가 뒤 조각과 함께 다시 나온다
+const RED_CHANT = { n: '무궁화 꽃이 피었습니다', s: '무궁~~화 꽃이~~~ |피었습니다!', f: '무궁화꽃이피었습니다!', h: '무궁화 꽃이 피었…|습니다!', q: '무궁화꽃이 |피이~ 었~ 습니다아~' };
+function redChantLine(st) {
+  const raw = RED_CHANT[st.pat] || RED_CHANT.n, k = raw.indexOf('|'), full = raw.replace('|', ''), p = st.prog || 0, cut = st.cut;
+  if (k < 0 || !cut) return [full.slice(0, Math.max(1, Math.ceil(full.length * p))), full];
+  const n1 = k, n2 = full.length - k;
+  const n = p < cut[0] ? n1 * p / Math.max(0.01, cut[0]) : p < cut[1] ? n1 : n1 + n2 * (p - cut[1]) / Math.max(0.01, 1 - cut[1]);
+  return [full.slice(0, Math.max(1, Math.min(full.length, Math.ceil(n)))), full];
+}
 function drawRed(c, S) {
   const st = S.st || {}, t = S.t, W = 1600, H = 900, fx = W - 190;
   c.fillStyle = '#f0c27b'; c.fillRect(0, 0, W, H);
@@ -571,14 +579,16 @@ function drawRed(c, S) {
     c.restore();
   });
   if (look) { c.fillStyle = `rgba(230,57,70,${0.06 + Math.abs(Math.sin(t * 6)) * 0.05})`; c.fillRect(0, 140, W, H); }
-  const chant = RED_CHANT[st.pat] || RED_CHANT.n;
+  const [sung, chant] = redChantLine(st);
   card(c, 340, 14, 900, 104, 26, look ? '#e63946' : peek ? '#ffd400' : '#fff');
   if (st.ph === 'play') {
-    const line = look ? '멈춰!!  움직이면 찌릿!' : peek ? '어? 돌아보나…?' : chant.slice(0, Math.max(1, Math.ceil(chant.length * (st.prog || 0))));
+    const line = look ? '멈춰!!  움직이면 찌릿!' : peek ? '어? 돌아보나…?' : sung;
     c.font = '58px ' + FONT; const fs = Math.min(58, 58 * 840 / Math.max(1, c.measureText(look || peek ? line : chant).width));   // 긴 노래(느리게)도 칸 안에
-    txt(c, line, 790, 68, fs, look ? '#fff' : st.pat === 'f' && !peek ? '#e63946' : st.pat === 's' && !peek ? '#3d6fd6' : '#222');
+    txt(c, line, 790, 68, fs, look ? '#fff' : peek ? '#222' : ({ f: '#e63946', s: '#3d6fd6', h: '#8a3ffc', q: '#d9480f' }[st.pat] || '#222'));
   }
   else txt(c, S.pub.ph === 'intro' ? '장승이 노래할 때만 조이스틱을 밀어요' : S.pub.ph === 'roundend' ? `${S.pub.round}판 끝!` : '준비!', 790, 68, 44, '#222');
+  // 목소리 출처 표기(타입캐스트 무료 플랜 조건)
+  txt(c, '목소리: 타입캐스트(typecast.ai)', 800, H - 12, 15, 'rgba(60,35,10,.6)');
   timer(c, 1335, 70, st.ph === 'play' ? st.left : null, S.pub.rdur || 40);
   if (S.pub.round) pill(c, `${S.pub.round} / ${S.pub.rounds}판`, 180, 68, 34, '#fff');
   const ps = st.p || {};
@@ -786,9 +796,10 @@ function terrBoard(S) {  // 칸 주인 판: 바뀐 칸(과 그 이웃)만 다시
     const prev = S.boardOwn, mark = new Uint8Array(GW * GH); list = [];
     for (let i = 0; i < own.length; i++) if (own[i] !== prev[i]) { const x = i % GW, y = (i / GW) | 0; for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue; const j = ny * GW + nx; if (!mark[j]) { mark[j] = 1; list.push(j); } } }
   }
-  const c = cv.getContext('2d'), B = 4;
+  const c = cv.getContext('2d'), B = 4, bb = [1e9, 1e9, -1, -1];   // bb: 이번에 다시 칠한 칸의 범위(교실 화면 작은 판도 그만큼만 다시 줄인다)
   const paint = i => {   // 칸 하나는 자기 칸 안쪽만 칠한다(테두리도 칸 안쪽 띠로) → 칠하는 순서와 상관없이 늘 같은 그림
     const gx = i % GW, gy = (i / GW) | 0, X = gx * C, Y = gy * C, o = own[i];
+    if (gx < bb[0]) bb[0] = gx; if (gy < bb[1]) bb[1] = gy; if (gx > bb[2]) bb[2] = gx; if (gy > bb[3]) bb[3] = gy;
     c.drawImage(st, X, Y, C, C, X, Y, C, C);
     if (o < 0) return;
     c.drawImage(pic, X, Y, C, C, X, Y, C, C); c.fillStyle = TEAM[o].c; c.globalAlpha = 0.42; c.fillRect(X, Y, C, C); c.globalAlpha = 1;
@@ -804,6 +815,8 @@ function terrBoard(S) {  // 칸 주인 판: 바뀐 칸(과 그 이웃)만 다시
     for (let y = by; y < by + BASE; y++) for (let x = bx; x < bx + BASE; x++) paint(y * GW + x);
     const Bw = BASE * C; c.lineWidth = 8; c.strokeStyle = '#fff'; c.setLineDash([16, 10]); c.strokeRect(bx * C + 4, by * C + 4, Bw - 8, Bw - 8); c.setLineDash([]); txt(c, TEAM[tm].s, bx * C + Bw / 2, by * C + Bw / 2, 110, 'rgba(255,255,255,.8)', 'center', TEAM[tm].d);
   });
+  const d0 = S.boardDirty;
+  S.boardDirty = isFull || d0 === 'full' ? 'full' : bb[2] < 0 ? d0 : d0 ? [Math.min(d0[0], bb[0]), Math.min(d0[1], bb[1]), Math.max(d0[2], bb[2]), Math.max(d0[3], bb[3])] : bb;
   S.boardOwn = own; S.board = cv; S.boardBase = base; S.boardVer = ver; S.boardRev = (S.boardRev || 0) + 1;
   S.boardKey = base + ':' + ver; S.boardT = S.boardRev;
   return cv;
@@ -836,11 +849,22 @@ function drawHazard(c, theme, x, y, dir, t) {
   c.restore();
 }
 // 교실 화면용: 큰 판을 화면 크기로 한 번 줄여 두고 그대로 붙인다(매 장면마다 줄이면 느리다)
+// v3.6: 땅이 바뀔 때마다 큰 판(2400x1350) 전체를 다시 줄이던 것을, 바뀐 칸 둘레만 다시 줄이도록 바꿨다(땅따먹기 렉의 주범)
 function terrBoardSmall(S) {
-  const big = terrBoard(S), w = Math.round(Sim.Terr.TW * TERR_VIEW.s), h = Math.round(Sim.Terr.TH * TERR_VIEW.s);
-  if (S.boardSmall && S.boardSmallKey === S.boardKey + ':' + S.boardT) return S.boardSmall;
-  const cv = S.boardSmall || document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(big, 0, 0, w, h);
-  S.boardSmall = cv; S.boardSmallKey = S.boardKey + ':' + S.boardT; return cv;
+  const big = terrBoard(S), w = Math.round(Sim.Terr.TW * TERR_VIEW.s), h = Math.round(Sim.Terr.TH * TERR_VIEW.s), key = S.boardKey + ':' + S.boardT;
+  if (S.boardSmall && S.boardSmallKey === key) return S.boardSmall;
+  let cv = S.boardSmall; const d = S.boardDirty; S.boardDirty = null;
+  S.boardPart = (S.boardPart || 0) + 1;
+  if (!cv || cv.width !== w || cv.height !== h || !d || d === 'full' || S.boardPart % 30 === 0) {   // 가끔은 전체를 다시(아주 작은 번짐이 쌓이지 않게)
+    if (!cv) cv = document.createElement('canvas');
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    cv.getContext('2d').drawImage(big, 0, 0, w, h);
+  } else {
+    const C = Sim.Terr.CELL, sx = w / big.width, sy = h / big.height;
+    const dx0 = Math.max(0, Math.floor((d[0] - 1) * C * sx)), dy0 = Math.max(0, Math.floor((d[1] - 1) * C * sy)), dx1 = Math.min(w, Math.ceil((d[2] + 2) * C * sx)), dy1 = Math.min(h, Math.ceil((d[3] + 2) * C * sy));
+    if (dx1 > dx0 && dy1 > dy0) cv.getContext('2d').drawImage(big, dx0 / sx, dy0 / sy, (dx1 - dx0) / sx, (dy1 - dy0) / sy, dx0, dy0, dx1 - dx0, dy1 - dy0);
+  }
+  S.boardSmall = cv; S.boardSmallKey = key; return cv;
 }
 function drawTerr(c, S, noBoard) {
   const st = S.st || {}, t = S.t, P = S.pub, th = THEMES[P.theme] || THEMES.city, C = Sim.Terr.CELL, GW = Sim.Terr.GW, M = terrMapOf(P);

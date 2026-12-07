@@ -199,6 +199,8 @@ body.ox3 #pknob { width: 58px; height: 58px; margin: -29px 0 0 -29px; background
 /* 교실 화면: 왼쪽 아래 전체화면·새로고침 (평소엔 흐리게, 마우스를 올리면 진하게) */
 #hbar { position: fixed; left: 10px; bottom: 10px; z-index: 20; display: flex; gap: 6px; opacity: .35; transition: opacity .2s; }
 #hbar:hover { opacity: 1; }
+#hsnd { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 30; font: inherit; font-size: 18px; font-weight: 900; padding: 8px 16px; border-radius: 999px; border: 3px solid #2b2118; background: #ffd400; color: #2b2118; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.35); animation: sndpulse 1.6s ease-in-out infinite; }
+@keyframes sndpulse { 50% { transform: translateX(-50%) scale(1.06); } }
 .hbtn { font: inherit; font-size: 15px; padding: 7px 11px; border-radius: 12px; border: 2px solid #fff; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; }
 /* 학생 폰: 오른쪽 위 전체화면, 왼쪽 아래 새로고침 */
 #pfs { flex: none; width: 36px; height: 32px; padding: 0; font: inherit; font-size: 20px; line-height: 1; border-radius: 10px; border: 2px solid #fff; background: transparent; color: #fff; }

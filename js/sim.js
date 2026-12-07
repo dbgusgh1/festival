@@ -243,11 +243,19 @@
     start() { this.reset(); this.ph = 'play'; this.nextBack(); }
     /* 노래 속도: n 보통 「무궁화 꽃이 피었습니다」, s 느리게 「무궁~~~~화 꽃이~~~~ 피었습니닷!」(길게 끌다 끝은 빠르게),
        f 빠르게 「무궁화 꽃이 피었~#@$다!」(갑자기 확 끝남). 난이도가 높을수록 빠른 노래가 자주 나온다 */
+    /* v3.6: 장승 목소리(sounds/red/*.mp3) 길이에 노래 시간을 맞춘다. 교실 화면이 이 값(vo)대로 소리를 틀기 때문에
+       소리가 끝나는 순간 = 장승이 돌아보는 순간이 된다. h(멈칫)·s(끌기)는 두 조각 사이 쉬는 시간(gap)이 매번 달라 예측하기 어렵다.
+       q 빠르게→느리게, h "피었…" 멈칫 "습니다!" */
     nextBack() {
-      const [a, b] = [null, [2.6, 2.2], [1.6, 2.8], [0.9, 2.8]][this.lv], [ps, pf] = [null, [0.3, 0.1], [0.3, 0.25], [0.3, 0.35]][this.lv];
-      const r = this.r(), base = a + this.r() * b;
-      this.pat = r < ps ? 's' : r < ps + pf ? 'f' : 'n';
-      this.it = 'back'; this.itT = 0; this.itDur = this.pat === 's' ? base * 1.6 + 1 : this.pat === 'f' ? Math.max(0.8, base * 0.45) : base;
+      const W = [null, { n: 0.42, s: 0.25, q: 0.15, h: 0.12, f: 0.06 }, { n: 0.3, s: 0.17, q: 0.2, h: 0.18, f: 0.15 }, { n: 0.2, s: 0.1, q: 0.2, h: 0.25, f: 0.25 }][this.lv];
+      const RT = [null, [0.8, 0.95], [0.92, 1.1], [0.98, 1.2]][this.lv], GAP = [null, [0.5, 1.2], [0.4, 1.4], [0.3, 1.7]][this.lv];
+      let r = this.r(), pat = 'n'; for (const k of ['n', 's', 'q', 'h', 'f']) { if (r < W[k]) { pat = k; break; } r -= W[k]; }
+      const rate = +(RT[0] + this.r() * (RT[1] - RT[0])).toFixed(3), VO = RedLight.VO[pat];
+      const gap = VO.length < 2 || pat === 'q' ? 0 : +((pat === 's' ? 0.5 : 1) * (GAP[0] + this.r() * (GAP[1] - GAP[0]))).toFixed(2);
+      const p1 = VO[0] / rate, p2 = VO.length > 1 ? VO[1] / rate : 0;
+      this.pat = pat; this.vo = { pat, rate, gap, at2: +(p1 + gap).toFixed(3) };
+      this.it = 'back'; this.itT = 0; this.itDur = p1 + gap + p2 + 0.08;   // 0.08: 목소리 끝 여운
+      this.cut = VO.length > 1 ? [+(p1 / this.itDur).toFixed(3), +((p1 + gap) / this.itDur).toFixed(3)] : null;
     }
     peek() { this.it = 'peek'; this.itT = 0; this.itDur = 0.55 + this.r() * 0.35; }
     look() {
@@ -286,9 +294,11 @@
     snap() {
       const o = {};
       for (const id of this.pids) { const p = this.p[id]; o[id] = [p.x | 0, p.y | 0, p.st, p.rank]; }
-      return { p: o, it: this.it, pat: this.pat || 'n', prog: +clamp(this.itT / this.itDur, 0, 1).toFixed(2), left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
+      return { p: o, it: this.it, pat: this.pat || 'n', cut: this.it === 'back' ? this.cut || null : null, prog: +clamp(this.itT / this.itDur, 0, 1).toFixed(2), left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
     }
   }
+  // 목소리 파일 길이(초): n 보통 · f 빠르게 · s 느리게 끌기(s1,s2) · h 멈칫(h1,h2) · q 빠르게→느리게(q1,q2)
+  RedLight.VO = { n: [2.176], f: [1.211], s: [2.359, 0.82], h: [1.571, 0.51], q: [0.709, 1.95] };   // 크롬이 실제로 풀어 낸 길이
 
   /* ───────── 11. 그림 속 미로 ─────────
      하: 작은 미로. 중: 보통 미로 + 게 2마리. 상: 큰 미로 + 게 4마리. 게에 닿으면 마지막으로 지난 체크포인트(없으면 출발점)로.
