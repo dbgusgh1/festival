@@ -3,7 +3,12 @@
 window.boot = function () { return bootInner().catch(e => { console.error(e); showErr(e && (e.stack || e.message) || e); }); };
 async function bootInner() {
   const app = $('#app');
-  app.replaceChildren(el('div', { class: 'card', text: '불러오는 중…' }));
+  // v3.7: 불러오는 중에 어느 단계인지 보여 주고, 10초 넘게 걸리면 도움말과 다시 시도 단추를 띄운다
+  const step = el('div', { class: 'sub', text: '연결하는 중' }), lcard = el('div', { class: 'card' }, [el('div', { class: 'big', text: '불러오는 중…' }), step]);
+  window.loadStep = t => { if (lcard.isConnected) step.textContent = t; };
+  app.replaceChildren(lcard);
+  setTimeout(() => { if (lcard.isConnected) lcard.append(el('div', { class: 'hint', text: `「${step.textContent}」에서 오래 걸려요. 와이파이·데이터 연결을 확인하고 다시 시도해 주세요. 학교 와이파이가 막혀 있으면 휴대폰 데이터로 바꿔 보세요. (${APP_VER})` }), el('button', { class: 'b pri', text: '다시 시도', onclick: () => location.reload() })); }, 10000);
+  loadStep('서버와 연결하는 중');
   await Net.ready();
   if (!Net.live && !$('#demo')) document.body.append(el('div', { id: 'demo', text: '연습 모드 · 이 컴퓨터의 브라우저 창끼리만 연결돼요' }));
 

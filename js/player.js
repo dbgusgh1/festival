@@ -44,7 +44,9 @@ function cookieStage(root, title) {
 
 async function startPlayer(code) {
   const app = $('#app'), base = 'rooms/' + code; document.body.className = 'phone';
+  if (window.loadStep) loadStep('학생 로그인 중');
   const uid = await Net.anon(), mine = base + '/players/' + uid;
+  if (window.loadStep) loadStep(code + '번 방 찾는 중');
   if (!(await Net.get(base + '/meta'))) { app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: `${code}번 방을 찾을 수 없어요` }), el('div', { class: 'sub', text: '교실 화면의 방 번호를 다시 확인해 주세요.' }), navLink('처음으로', '?', 'b pri')])); return; }
   if (await Net.get(base + '/pub/ban/' + uid)) { app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '선생님이 이 방에서 내보냈어요' }), el('div', { class: 'sub', text: '이 방에는 다시 들어올 수 없어요. 궁금한 점은 선생님께 말씀드려요.' })])); return; }
   let me = await Net.get(mine);
@@ -103,9 +105,11 @@ async function startPlayer(code) {
   const reEnter = el('a', { class: 'b link', href: appUrl('?r=' + code), text: '처음부터 다시 들어가기' }); if (window.GAS_BASE) reEnter.target = '_top';
   const netBar = el('div', { id: 'pnet', class: 'hidden' }, [el('span', { text: '📶 교실 화면과 연결이 늦어요 · 다시 연결하는 중…' }), el('button', { class: 'b', text: '다시 연결', onclick: () => { Net.kick(); kickAt = performance.now(); } }), reEnter]);
   const fsBtn = el('button', { id: 'pfs', title: '전체화면', text: '⛶', onclick: () => FS.toggle() }); if (!FS.ok()) fsBtn.style.display = 'none';
-  let rlArm = 0; const rlBtn = el('button', { id: 'preload', text: '🔄 새로고침', onclick: () => { if (performance.now() - rlArm < 3000) { rlBtn.textContent = '다시 들어가는 중…'; location.reload(); return; } rlArm = performance.now(); rlBtn.textContent = '한 번 더 누르면 새로고침'; rlBtn.classList.add('arm'); setTimeout(() => { if (performance.now() - rlArm >= 2900) { rlBtn.textContent = '🔄 새로고침'; rlBtn.classList.remove('arm'); } }, 3000); } });   // 조이스틱 옆이라 실수로 눌리지 않게 두 번 눌러야 한다   // 렉이 걸리면 눌러요: 같은 캐릭터·점수로 다시 들어온다
+  let rlArm = 0; const rlBtn = el('button', { id: 'preload', title: '새로고침', text: '🔄', onclick: () => { if (performance.now() - rlArm < 3000) { rlBtn.textContent = '…'; location.reload(); return; } rlArm = performance.now(); rlBtn.textContent = '한 번 더!'; rlBtn.classList.add('arm'); setTimeout(() => { if (performance.now() - rlArm >= 2900) { rlBtn.textContent = '🔄'; rlBtn.classList.remove('arm'); } }, 3000); } });   // v3.7: 위쪽 띠에 들어가므로 짧게('새로고침' 글자는 넓은 화면에서만 CSS로 붙는다)   // 조이스틱 옆이라 실수로 눌리지 않게 두 번 눌러야 한다   // 렉이 걸리면 눌러요: 같은 캐릭터·점수로 다시 들어온다
   document.addEventListener('fullscreenchange', () => (fsBtn.textContent = FS.on() ? '🗗' : '⛶'));
-  app.replaceChildren(el('div', { id: 'ptop' }, [nick, score, place, fsBtn]), rlBtn, el('div', { id: 'pmid' }, [pv, pask, tpick, msg]), joy, toast, overlay, netBar);
+  // v3.7: 새로고침 단추를 위쪽 띠로 옮김(아래 안내 글자를 가리던 문제). body.pl = 게임 화면(가로 화면 배치용)
+  app.replaceChildren(el('div', { id: 'ptop' }, [nick, score, place, rlBtn, fsBtn]), el('div', { id: 'pmid' }, [pv, pask, tpick, msg]), joy, toast, overlay, netBar);
+  document.body.classList.add('pl');
   let hbAt = performance.now(), conn = true, lostAt = 0, kickAt = 0;
   Net.on(base + '/meta/hb', () => (hbAt = performance.now()));
   Net.conn(v => { conn = v; if (!v) lostAt = performance.now(); });
@@ -144,10 +148,10 @@ async function startPlayer(code) {
   });
 
   /* 조이스틱: 닿은 자리가 중심이 되고, 끄는 동안 화면이 스크롤되지 않는다 */
-  let jv = { x: 0, y: 0 }, sent = { x: 0, y: 0 }, pid = null, org = null;
-  const setKnob = () => (knob.style.transform = `translate(${jv.x * 55}px,${jv.y * 55}px)`);
-  joy.addEventListener('pointerdown', e => { pid = e.pointerId; joy.setPointerCapture(pid); const r = joy.getBoundingClientRect(); org = { x: e.clientX, y: e.clientY }; jbase.style.left = e.clientX - r.left + 'px'; jbase.style.top = e.clientY - r.top + 'px'; jbase.classList.add('on'); e.preventDefault(); });
-  joy.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; let x = (e.clientX - org.x) / 55, y = (e.clientY - org.y) / 55; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } jv = { x, y }; setKnob(); sendJoy(false); e.preventDefault(); });
+  let jv = { x: 0, y: 0 }, sent = { x: 0, y: 0 }, pid = null, org = null, JR = 55;   // JR: 끝까지 미는 거리(태블릿은 조이스틱이 커서 더 길다)
+  const setKnob = () => (knob.style.transform = `translate(${jv.x * JR}px,${jv.y * JR}px)`);
+  joy.addEventListener('pointerdown', e => { pid = e.pointerId; JR = Math.max(40, (jbase.offsetWidth || 130) * 0.42); joy.setPointerCapture(pid); const r = joy.getBoundingClientRect(); org = { x: e.clientX, y: e.clientY }; jbase.style.left = e.clientX - r.left + 'px'; jbase.style.top = e.clientY - r.top + 'px'; jbase.classList.add('on'); e.preventDefault(); });
+  joy.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; let x = (e.clientX - org.x) / JR, y = (e.clientY - org.y) / JR; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } jv = { x, y }; setKnob(); sendJoy(false); e.preventDefault(); });
   const up = e => { if (e.pointerId !== pid) return; pid = null; jv = { x: 0, y: 0 }; setKnob(); jbase.classList.remove('on'); sendJoy(true); };
   joy.addEventListener('pointerup', up); joy.addEventListener('pointercancel', up);
   joy.addEventListener('touchmove', e => e.preventDefault(), { passive: false });

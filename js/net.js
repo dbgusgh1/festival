@@ -16,7 +16,7 @@ function el(tag, attrs, kids) {
 let QS = new URLSearchParams(window.GAS_QS != null ? window.GAS_QS : location.search);
 const APP_BASE = window.GAS_BASE || (location.origin + location.pathname);
 const appUrl = q => APP_BASE + q + (QS.has('demo') ? (q.includes('?') ? '&' : '?') + 'demo' : '');
-const APP_VER = 'v3.6';
+const APP_VER = 'v3.7';
 // 오류가 나면 빈 화면 대신 아래쪽 빨간 상자에 이유를 보여 준다 (화면을 찍어 보내면 바로 고칠 수 있게)
 function showErr(m) {
   try {
@@ -67,7 +67,8 @@ const Net = (function () {
       set: (p, v) => db.ref(p).set(clean(v)).catch(e => console.warn('쓰기 실패', p, e.message)),
       // 학생 입력: 서버에 도착한 시각(at)을 Firebase 서버가 찍는다
       ev: (p, v) => db.ref(p).set(Object.assign(clean(v), { at: firebase.database.ServerValue.TIMESTAMP })).catch(e => console.warn('입력 실패', e.message)),
-      get: p => db.ref(p).get().then(s => s.val()),
+      // v3.7: get() 대신 once('value') — get()은 일부 폰·학교 와이파이에서 응답 없이 멈추는 일이 알려져 있다(불러오는 중 멈춤)
+      get: p => db.ref(p).once('value').then(s => s.val()),
       on: (p, cb) => db.ref(p).on('value', s => cb(s.val())),
       // 아래 칸 하나하나가 바뀔 때만 그 칸을 받는다(학생 30~100명의 입력을 통째로 다시 받지 않게)
       onChild: (p, cb) => { const r = db.ref(p); r.on('child_added', s => cb(s.key, s.val())); r.on('child_changed', s => cb(s.key, s.val())); r.on('child_removed', s => cb(s.key, null)); },

@@ -7,6 +7,22 @@ function ripple(root, e) {
   root.append(d); setTimeout(() => d.remove(), 500);
 }
 
+/* v3.7: 칸 판(두더지 구멍·진열대 칸)을 남은 공간의 가로와 세로 둘 다에 맞춘다.
+   예전에는 가로 폭에만 맞춰서 가로 화면·태블릿에서 아래 줄이 화면 밖으로 잘렸다. ratio = 칸의 가로÷세로 */
+function fitGrid(g, cols, rows, ratio) {
+  let ro = null;
+  const fit = () => {
+    if (!g.isConnected) { if (ro) ro.disconnect(); else removeEventListener('resize', fit); return; }
+    const r = g.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const cs = getComputedStyle(g), gx = parseFloat(cs.columnGap) || 8, gy = parseFloat(cs.rowGap) || 8;
+    const w = Math.floor(Math.min((r.width - gx * (cols - 1)) / cols, ((r.height - gy * (rows - 1)) / rows) * ratio));
+    g.style.gridTemplateColumns = `repeat(${cols}, ${Math.max(36, w)}px)`;
+    g.style.gridAutoRows = Math.max(28, Math.floor(w / ratio)) + 'px';
+  };
+  if (window.ResizeObserver) { ro = new ResizeObserver(fit); ro.observe(g); } else addEventListener('resize', fit);
+  requestAnimationFrame(fit);
+}
+
 function renderAsk(root, a, env) {
   root.onpointerdown = null; root.style.background = '';
   root.className = 'ask';
@@ -31,7 +47,9 @@ function renderAsk(root, a, env) {
       b.onpointerdown = e => { e.preventDefault(); if (a.closed) return; env.send({ k: 'tap', h: k }); b.classList.remove('bonk'); void b.offsetWidth; b.classList.add('bonk'); if (navigator.vibrate) navigator.vibrate(20); };
       return b;
     });
-    root.replaceChildren(el('div', { class: 'alab', text: a.label }), el('div', { class: 'hgrid', style: `grid-template-columns:repeat(${a.cols},1fr)` }, btns));
+    const grid = el('div', { class: 'hgrid', style: `grid-template-columns:repeat(${a.cols},1fr)` }, btns);
+    root.replaceChildren(el('div', { class: 'alab', text: a.label }), grid);
+    fitGrid(grid, a.cols, a.rows, 1.25);
     return;
   }
   if (a.type === 'choice' || a.type === 'grid') {
@@ -41,8 +59,10 @@ function renderAsk(root, a, env) {
       class: 'ach' + (sel === k ? ' on' : ''), style: a.type === 'grid' ? '' : `background:${OPTC[k % 4]}`, disabled: locked || null,
       onclick: () => { env.sel[a.key] = k; env.send({ k: 'ans', v: k }); renderAsk(root, a, env); }
     }, a.type === 'grid' ? [el('b', { text: String(k + 1) })] : [el('b', { text: SYM[k % 4] }), el('span', { text: a.opts[k] })]));
-    root.replaceChildren(el('div', { class: 'alab', text: a.label }), el('div', { class: a.type === 'grid' ? 'agrid' : 'achoice' + (n > 2 ? ' four' : ''), style: a.type === 'grid' ? `grid-template-columns:repeat(${a.cols},1fr)` : '' }, btns),
+    const box = el('div', { class: a.type === 'grid' ? 'agrid' : 'achoice' + (n > 2 ? ' four' : ''), style: a.type === 'grid' ? `grid-template-columns:repeat(${a.cols},1fr)` : '' }, btns);
+    root.replaceChildren(el('div', { class: 'alab', text: a.label }), box,
       el('div', { class: 'hint', text: a.closed ? '마감됐어요' : sel != null ? (a.change ? '마감 전에는 바꿀 수 있어요' : '골랐어요') : '' }));
+    if (a.type === 'grid') fitGrid(box, a.cols, a.rows, 1.4);
     return;
   }
   if (a.type === 'text') {
@@ -76,7 +96,7 @@ function diffViewer(root, env) {
   root.replaceChildren(el('div', { class: 'dwrap' }, [cv, mm, bar, lockBox]));
   let img = null, imgKey = null, z = 3, cx = 800, cy = 450, marks = [], lockUntil = 0, fixed = [];
   const patches = {}, c = cv.getContext('2d'), mc = mm.getContext('2d');
-  const geo = () => { const W = cv.clientWidth, H = cv.clientHeight, s = W / 1600 * z; return { W, H, s }; };
+  const geo = () => { const W = cv.clientWidth, H = cv.clientHeight, s = Math.min(W / 1600, H / 900) * z; return { W, H, s }; };   // 1배 = 그림 전체가 보이는 크기(가로 화면 포함)
   const clampC = () => { const { W, H, s } = geo(), hw = W / 2 / s, hh = H / 2 / s; cx = hw >= 800 ? 800 : Math.max(hw, Math.min(1600 - hw, cx)); cy = hh >= 450 ? 450 : Math.max(hh, Math.min(900 - hh, cy)); };
   const pts = new Map(); let pinch = null, moved = 0, downT = 0;
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; downT = performance.now(); pinch = null; } if (pts.size === 2) { const a = [...pts.values()]; pinch = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), z }; } e.preventDefault(); });
