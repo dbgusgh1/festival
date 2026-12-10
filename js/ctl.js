@@ -61,12 +61,18 @@ function buildControl(root, ctx) {
     el('details', { class: 'plbox' }, [pCount, el('div', { class: 'hint', text: '모둠을 바꾸려면 이름 옆 칸을 고르세요. ✏️ 이름 다시 = 내보낸 뒤 새 이름으로 다시 들어오게 해요. 🚫 강퇴 = 이 방에 다시 못 들어와요.' }), plist])]);
   const letter = el('input', { type: 'text', maxlength: 80, placeholder: '예: 한 학기 동안 고마웠어' });
   const fin = el('div', { class: 'cblk' }, [h('마무리'), lab('편지 끝에 붙일 한마디', letter), el('div', { class: 'row' }, [btn('한마디 저장', () => send({ t: 'letter', text: letter.value })), btn('행사 마치기 (교실로 돌아오기)', () => send({ t: 'finish' }), 'pri')])]);
+  // 처음 상태로 되돌리기: 다음 반 수업이나 처음부터 다시 할 때
+  const reset = el('div', { class: 'cblk' }, [h('처음 상태로 되돌리기'),
+    el('div', { class: 'row wrap' }, [
+      btn('🔁 처음부터 (학생은 그대로)', () => { if (confirm('점수·여행 기록을 모두 지우고 입장 화면으로 돌아갈까요?\n학생들은 방에 그대로 남아 있어요.')) send({ t: 'reset' }); }, 'warn'),
+      btn('🧹 처음부터 + 학생 모두 내보내기', () => { if (confirm('점수·여행 기록을 지우고 학생도 모두 내보낼까요?\n학생들은 같은 QR로 다시 들어와야 해요. (다음 반 수업할 때)')) send({ t: 'reset', kick: true }); }, 'warn')]),
+    el('div', { class: 'hint', text: '방 번호와 QR은 그대로예요. 강퇴한 학생은 계속 못 들어와요.' })]);
   const test = el('div', { class: 'cblk' }, [h('시험용 (실제 학생이 아닌 가상 참가자)'), el('div', { class: 'row' }, [btn('가상 참가자 10명 넣기', () => send({ t: 'bots', n: 10 })), btn('가상 참가자 지우기', () => send({ t: 'nobots' }))])]);
   // 배경음악(v3.6): 소리는 전광판 컴퓨터에서 난다. 켜고 끄기·크기만 여기서
   const bBgm = btn('', () => send({ t: 'bgm' })), bVolDn = btn('🔉 작게', () => send({ t: 'vol', d: -1 }), 'sm'), bVolUp = btn('🔊 크게', () => send({ t: 'vol', d: 1 }), 'sm'), volTxt = el('span', { class: 'hint' });
   const sound = el('div', { class: 'cblk' }, [h('소리'), el('div', { class: 'row wrap' }, [bBgm, bVolDn, volTxt, bVolUp]),
     el('div', { class: 'hint', text: '소리는 전광판(교실 화면) 컴퓨터에서 나요. 전광판에 "🔇 소리 켜기"가 보이면 전광판 화면을 한 번 눌러 주세요. 무궁화·박자·초 세기 게임은 음악 없이 해요.' })]);
-  root.replaceChildren(status, lobby, game, sound, people, dest, fin, more, test);
+  root.replaceChildren(status, lobby, game, sound, people, dest, fin, reset, more, test);
   const show = (n, v) => (n.style.display = v ? '' : 'none');
   const teamPick = (id, tm) => {
     const n = Math.max(2, (S.pub.tsel && S.pub.tsel.n) || o.nteams || 4), s2 = el('select', { class: 'tm', onchange: e => send({ t: 'team', pid: id, tm: e.target.value === '' ? null : +e.target.value }) });

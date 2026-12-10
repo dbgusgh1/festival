@@ -135,6 +135,16 @@ async function startHost(code) {
         break;
       case 'map': clearTimeout(timer); hush(); clearG(); sim = null; paused = false; setPub({ scene: 'map', ph: null, q: null, res: null, paused: false }); break;
       case 'finish': finish(); break;
+      case 'reset': {   // 처음 상태로(입장 화면): 점수·기록·다녀온 곳을 지운다. m.kick이면 학생도 모두 내보낸다(같은 QR로 다시 들어올 수 있음, 강퇴 목록은 그대로)
+        clearTimeout(timer); clearTimeout(autoTimer); hush(); clearG(); sim = null; S.st = null; paused = false; FX.clear();
+        const ids = Object.keys(S.players);
+        scores = {}; stats = {}; gp = {}; S.visited = {}; round = 0; qs = []; qi = -1;
+        Net.set(base + '/sc', null); Net.set(base + '/st', null); Net.set(base + '/grid', null); S.grid = null;
+        if (m.kick) { ids.forEach(id => Net.set(base + '/players/' + id, null)); bots = {}; netIn = {}; Net.set(base + '/in', null); }
+        else ids.forEach(id => { if (!S.players[id].bot) tell(id, { k: 'msg', b: '처음부터 다시 시작해요!', s: '점수가 0점이 됐어요', c: 'green' }); });
+        setPub({ scene: 'lobby', gid: null, ph: null, q: null, res: null, ask: null, paused: false, target: null, auto: null, practice: false, tsel: null, letter: '', lv: null });
+        break;
+      }
       case 'teams': nTeams = Math.max(2, Math.min(6, +m.n || nTeams)); shuffleTeams(); tselPush(); break;
       case 'team': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/tm', m.tm !== undefined ? (m.tm == null ? null : Math.max(0, Math.min(nTeams - 1, +m.tm))) : ((S.players[m.pid].tm || 0) + 1) % nTeams); break;
       case 'tsel': {   // 모둠 편성 ON/OFF, 모둠 수(2~6), 학생 고르기 마감

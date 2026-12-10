@@ -121,7 +121,7 @@ async function startPlayer(code) {
   let lastMsg = null, askKey = null, askClosed = null, env = { sel: {}, me: uid, send: e => Net.ev(base + '/ev/' + uid, Object.assign({ q: S.pub.ask && S.pub.ask.key, ct: Net.now(), n: Date.now() + Math.random() }, e)) };
   let lastOx = null, lastRes = null, endInfo = null, lastTs = 0, toastT = 0, cam = { x: 800, y: 450 }, endShown = false, joined = true;
 
-  Net.on(base + '/pub', v => { const prev = S.pub; S.pub = v || {}; if (prev.gid !== S.pub.gid || prev.scene !== S.pub.scene) { S.disp = {}; S.fallT = {}; lastOx = null; if (S.pub.ph !== 'result') lastRes = null; lastMsg = null; } if (S.pub.ph === 'play' && S.pub.gid === 'ox') lastOx = null; if (S.pub.scene === 'end') showEnd(); });
+  Net.on(base + '/pub', v => { const prev = S.pub; S.pub = v || {}; if (prev.gid !== S.pub.gid || prev.scene !== S.pub.scene) { S.disp = {}; S.fallT = {}; lastOx = null; if (S.pub.ph !== 'result') lastRes = null; lastMsg = null; } if (S.pub.ph === 'play' && S.pub.gid === 'ox') lastOx = null; if (S.pub.scene === 'end') showEnd(); if (S.pub.scene === 'lobby' && prev.scene && prev.scene !== 'lobby') { endShown = false; endInfo = null; lastRes = null; overlay.classList.add('hidden'); overlay.replaceChildren(); } });
   // 지렁이: 사탕·가시가 안 바뀌면 빠진 채로 온다 → 앞에 받은 것을 그대로 쓴다
   // 땅따먹기: 땅을 차지한 순간 선은 바로 사라지지만 새 땅 지도는 조금 늦게 올 수 있다 → 지도가 따라올 때까지 전의 선을 함께 그린다
   // 받은 상태가 얼마나 늦게 왔는지(보낸 시각과의 차이) 2초치를 모아, 캐릭터를 늦춰 보여 주는 시간을 와이파이 상태에 맞춘다
