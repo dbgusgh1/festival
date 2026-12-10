@@ -91,19 +91,20 @@
   const SECTIONS = [null, ['zig', 'pegs', 'bump', 'zig', 'funnel'], ['zig', 'pegs', 'mill', 'bump', 'zig', 'mill', 'bump', 'funnel'],
     ['zig', 'pegs', 'mill', 'bump', 'zig', 'mill', 'pegs', 'bump', 'mill', 'zig', 'funnel']];
   const EXTRA = [null, ['lift', 'conv', 'gate', 'warp'], ['lift', 'conv', 'gate', 'slide', 'pend', 'warp'], ['lift', 'conv', 'gate', 'slide', 'pend', 'warp', 'lift']];
-  function buildCourse(seed, lv) {
+  function buildCourse(seed, lv, laps) {
+    laps = laps || 2;   // v4.1: 4바퀴 → 2바퀴(코스 절반, 2분 안에 끝나게)
     lv = lv === 1 || lv === 3 ? lv : 2;
     const r = Sim.rng(seed), segs = [], bumps = [], mills = [], zones = [], movers = [];
     const seg = (x1, y1, x2, y2, k, o) => { const s = Object.assign({ x1, y1, x2, y2, k: k || 'board' }, o || {}); segs.push(s); return s; };
     let y = 700;
     // 4바퀴: 기본 묶음 + 바퀴마다 새 장치 2~3개를 끼워 넣고, 깔때기는 병목 발사대가 달린 깔때기로
     const plan = [];
-    for (let lap = 0; lap < 4; lap++) {
+    for (let lap = 0; lap < laps; lap++) {
       const base = SECTIONS[lv].slice(0, -1), ex = EXTRA[lv].slice();
       for (let k = ex.length - 1; k > 0; k--) { const j = (r() * (k + 1)) | 0; [ex[k], ex[j]] = [ex[j], ex[k]]; }
       const add = ex.slice(0, lv === 1 ? 2 : 3);
       add.forEach((kind, n) => base.splice(1 + ((n * 3 + lap) % base.length), 0, kind));
-      plan.push(...base, lap < 3 ? 'kickfunnel' : 'funnel');
+      plan.push(...base, lap < laps - 1 ? 'kickfunnel' : 'funnel');
     }
     const lastTop = [];   // 되돌이 파이프가 보낼 곳(지나온 구간의 꼭대기)
     plan.forEach((kind, si) => {
@@ -166,7 +167,7 @@
     constructor(pids, opts) {
       opts = opts || {};
       this.seed = opts.seed || 1; this.dur = opts.dur || 300; this.spd = opts.spd || 1;   // spd: 구슬이 떨어지는 빠르기(시계는 그대로)
-      this.course = buildCourse(this.seed, opts.lv);
+      this.course = buildCourse(this.seed, opts.lv, opts.laps);
       this.CH = this.course.len; this.FIN = this.CH - 160;
       this.r = Sim.rng(this.seed * 7 + 3);
       this.b = []; this.idx = {}; this.order = []; this.left = this.dur; this.ph = 'idle'; this.t = 0; this.ev = [];

@@ -68,14 +68,24 @@ function renderAsk(root, a, env) {
   if (a.type === 'text') {
     if ((a.skip || []).includes(env.me)) { root.replaceChildren(el('div', { class: 'alab', text: '이미 맞혔어요! 친구들을 기다려요' })); return; }
     const done = env.sel[a.key], locked = a.closed || (done != null && !a.change);
-    const inp = el('input', { type: 'text', maxlength: 20, placeholder: a.ph || '' }), err = el('div', { class: 'err' });
+    const inp = el('input', { type: 'text', maxlength: a.max || 20, placeholder: a.ph || '' }), err = el('div', { class: 'err' });   // v4.1: a.max(마음 별자리는 60자)
     if (done != null) inp.value = done; if (locked) inp.disabled = true;
     const go = () => { const v = inp.value.trim(); if (!v) { err.textContent = '답을 먼저 적어 주세요.'; return; } env.sel[a.key] = v; env.send({ k: 'ans', v }); inp.blur(); renderAsk(root, a, env); };
     inp.addEventListener('input', () => (err.textContent = '')); inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    root.replaceChildren(el('div', { class: 'alab', text: a.label }), inp, err, el('button', { class: 'b pri', text: a.closed ? '마감됐어요' : done != null ? (a.change ? '바꿔서 다시 내기' : '냈어요') : '내기', disabled: locked || null, onclick: go }));
+    root.replaceChildren(el('div', { class: 'alab', text: a.label }), a.sub ? el('div', { class: 'hint', text: a.sub }) : null, inp, err, el('button', { class: 'b pri', text: a.closed ? '마감됐어요' : done != null ? (a.change ? '바꿔서 다시 내기' : '냈어요') : '내기', disabled: locked || null, onclick: go }));
     return;
   }
   if (a.type === 'diff') { env.diff = diffViewer(root, env); return; }
+  if (a.type === 'flags') {   // v4.0 청기 백기: 누를 때마다 올렸다↔내렸다, 바뀔 때마다 두 깃발 상태를 함께 보낸다
+    root.className = 'ask flags';
+    const st = env.sel[a.key] || { b: a.st ? a.st.b : 0, w: a.st ? a.st.w : 0 };
+    const mk = (f, name) => el('button', { class: 'flagb ' + f + (st[f] ? ' up' : ''), disabled: a.closed || null, onpointerdown: e => {
+      e.preventDefault(); if (a.closed) return; st[f] = st[f] ? 0 : 1; env.sel[a.key] = st; env.send({ k: 'flag', b: st.b, w: st.w }); if (navigator.vibrate) navigator.vibrate(15); renderAsk(root, a, env);
+    } }, [el('i', { class: 'pole' }), el('b', { class: 'cloth' }), el('span', { text: name + (st[f] ? ' ▲ 올림' : ' ▼ 내림') })]);
+    root.replaceChildren(el('div', { class: 'alab' + (a.big ? ' fcmd' : ''), text: a.label }), el('div', { class: 'flagrow' }, [mk('b', '청기'), mk('w', '백기')]),
+      el('div', { class: 'hint', text: a.closed ? '판정 중…' : '누를 때마다 올렸다 ↔ 내렸다' }));
+    return;
+  }
   // wait / info: 내 캐릭터와 안내만
   const cv = el('canvas', { class: 'acv', width: 300, height: 300 });
   root.replaceChildren(cv, el('div', { class: 'alab', text: a.label || '' }));

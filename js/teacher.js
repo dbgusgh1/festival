@@ -1,10 +1,9 @@
-/* 선생님 서랍: 내 문제(OX·선생님 퀴즈·취향·겹치면 0점 주제), 내 사진(확대 탐정·틀린 그림), 공용 창고, 관리자, 지난 행사 기록 */
+/* 선생님 서랍: 내 문제(OX·선생님 퀴즈·취향), 내 사진(확대 탐정·틀린 그림), 공용 창고, 관리자, 지난 행사 기록 */
 const QTYPES = {
   ox: { name: 'OX 퀴즈', show: v => `[${v.a}] ${v.q}` },
   tq: { name: '선생님 퀴즈', show: v => `${v.q} · ${v.o.join(' / ')}` + (v.a != null ? ` (내 답: ${v.o[v.a]})` : '') },
-  taste: { name: '취향 질문', show: v => `${v.a} vs ${v.b}` },
-  solo: { name: '겹치면 0점 주제', show: v => v.q }
-};
+  taste: { name: '취향 질문', show: v => `${v.a} vs ${v.b}` }
+};   // v4.0: '겹치면 0점 주제'는 무인도 게임과 함께 지움
 const fileToCover = file => new Promise((res, rej) => {
   const fr = new FileReader();
   fr.onload = () => { const im = new Image(); im.onload = () => { const cv = document.createElement('canvas'); cv.width = 1600; cv.height = 900; ART.cover(cv.getContext('2d'), im); res(cv); }; im.onerror = () => rej(new Error('그림 파일을 읽지 못했어요.')); im.src = fr.result; };

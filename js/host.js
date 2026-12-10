@@ -185,7 +185,7 @@ async function startHost(code) {
     setPub({ scene: 'fly', gid, from: prevPlace, ph: null, q: null, res: null, ans: null, paused: false, practice: !!o.practice, lv: LVOF(o) });
     timer = setTimeout(() => setup(gid), 3400);
   }
-  const GKEYS = ['mole', 'beat', 'tq', 'tres', 'tqz', 'dist', 'ans', 'mem', 'memq', 'memans', 'zm', 'ten', 'sq', 'sres', 'mb', 'df', 'ask', 'can', 'canLabel', 'until', 'q', 'res', 'cnt', 'ex'];
+  const GKEYS = ['mole', 'beat', 'tq', 'tres', 'tqz', 'dist', 'ans', 'mem', 'memq', 'memans', 'zm', 'ten', 'sq', 'sres', 'mb', 'df', 'ask', 'can', 'canLabel', 'until', 'q', 'res', 'cnt', 'ex', 'fg', 'bb', 'sk'];
   function clearG() { gtimers.forEach(clearTimeout); gtimers = []; G = null; Gs = null; S.launchT = null; if (S.priv && Object.keys(S.priv).length) ctx.priv({}); }
   function setup(gid) {
     if (GAMEDEF[gid]) {
@@ -208,6 +208,7 @@ async function startHost(code) {
       theme = THEMES[opts.theme] ? opts.theme : Object.keys(THEMES)[(Math.random() * 4) | 0];
       sim = new Sim.Terr(ids, tm, { seed, theme, lv, nt: Math.min(4, nTeams), dur: pr ? 45 : (opts.dur || 150), practice: pr }); nt = sim.nt;
     } else if (gid === 'worm') sim = new Sim.Worm(ids, { seed, lv, dur: pr ? 40 : (opts.dur || 90), collide: opts.collide !== false });
+    else if (JOYDEF[gid]) sim = JOYDEF[gid].make(ids, { seed, lv, practice: pr, opts, teamOf, nTeams, la0: id => (netIn[id] && netIn[id].a) || 0 });   // v4.0 새 조이스틱 게임(js/joy.js)
     S.board = null; pushState(true); prevPlace = gid;
     setPub({ scene: 'game', gid, ph: 'intro', seed, theme, nt, mz, lv, round: 0, rounds, qdur: gid === 'ox' && +opts.time ? +opts.time : 15, rdur: 40, manual: gid === 'red' && opts.auto === false, collide: opts.collide !== false });
   }
@@ -270,6 +271,7 @@ async function startHost(code) {
     else if (gid === 'maze') { const p = sim.p; res = { type: 'solo', title: '보물 찾은 순서', unit: '초', rows: ids.filter(id => p[id] && p[id].st === 'fin').sort((a, b) => p[a].rank - p[b].rank).map(id => ({ id, v: p[id].time, rank: p[id].rank })), rest: ids.filter(id => !p[id] || p[id].st !== 'fin').length }; }
     else if (gid === 'terr') { res = { type: 'team', title: sim.map.landmarks.length ? '칠한 땅 % + 랜드마크 ★ (하나에 3점)' : '칠한 땅', rows: Sim.rankBy(sim.scores(), o => o.v, true).map(o => ({ tm: o.tm, rank: o.rank, v: o.v, label: o.star ? `${o.pc}% + ★${o.star} = ${o.v}점` : `${o.pc}%` })) }; }
     else if (gid === 'worm') res = { type: 'solo', title: '지렁이 길이', unit: '', rows: sim.ranking().map(o => ({ id: o.id, v: o.len, rank: o.rank })) };
+    else if (JOYDEF[gid]) res = JOYDEF[gid].result(sim, ctx);
     if (res.type === 'solo') res.rows.forEach(r => tell(r.id, { k: 'res', rank: r.rank, v: r.v, unit: res.unit }));
     else if (res.type === 'team') ids.forEach(id => { const tm = S.players[id].tm, r = res.rows.find(o => o.tm === tm); if (r) tell(id, { k: 'res', rank: r.rank, v: r.label || r.v, unit: r.label ? '' : '%', team: tm }); });
     else if (res.type === 'class') ids.forEach(id => tell(id, { k: 'msg', b: res.big, s: '우리 반 기록', c: 'green' }));
@@ -310,8 +312,9 @@ async function startHost(code) {
         else b.x = b.y = 0;
       }
       else if (gid === 'red') { if (sim.it === 'look') { if (!b.slow) { b.slow = 1; b.t = Math.random() < 0.85 ? 0.15 : 1; } if (b.t <= 0) { b.x = 0; b.y = 0; } } else { b.slow = 0; b.x = 1; b.y = Math.sin(S.t + id.length) * 0.2; } }
+      else if (JOYDEF[gid]) { const v = JOYDEF[gid].bot(sim, id, dt, b) || {}; b.x = v.x || 0; b.y = v.y || 0; if (v.a) b.a = (b.a || 0) + 1; }
       else if (b.t <= 0) { b.t = 0.4 + Math.random() * 1.2; const a = Math.random() * 6.28; b.x = Math.cos(a) + (gid === 'maze' ? 0.3 : 0); b.y = Math.sin(a); }
-      out[id] = { x: b.x, y: b.y };
+      out[id] = b.a ? { x: b.x, y: b.y, a: b.a } : { x: b.x, y: b.y };   // a: 돌진·던지기 단추를 누른 횟수(새 조이스틱 게임)
     }
     return out;
   }
@@ -367,7 +370,9 @@ async function startHost(code) {
       }
       else if (gid === 'worm') { if (e.t === 'die') { stat(e.id, 'die'); tell(e.id, { k: 'die', why: e.why, life: e.life, out: e.out }); if (e.out) FX.pop(e.x * W3, e.y * W3 - 30, nameOf(S.players[e.id]) + ' 탈락', '#e63946', 30); FX.burst(e.x * W3, e.y * W3, 18); } else if (e.t === 'big') FX.pop(e.x * W3, e.y * W3 - 20, '+4', '#e6398b', 30); }
       else if (gid === 'ox' && e.t === 'bump') { FX.ring(e.x, e.y, '#fff', 40); }
+      else if (JOYDEF[gid]) JOYDEF[gid].fx(e, JH);
     });
+    if (JOYDEF[gid] && JOYDEF[gid].tick && sim.ph === 'play') JOYDEF[gid].tick(sim, JH, dt);
     if (gid === 'ox') {
       oxShirts();
       if (sim.ph === 'closing' && P.ph === 'play') { pushState(true); setPub({ ph: 'closed', can: null }); beep(140, 0.5, 'sawtooth'); }
@@ -386,7 +391,7 @@ async function startHost(code) {
   });
 
   /* 터치·퀴즈·그림 게임(games2.js)이 쓰는 도구 모음 */
-  const DEF = { ox: () => OX_DEFAULT, tq: () => TQ_DEFAULT, taste: () => TASTE_DEFAULT, solo: () => SOLO_DEFAULT };
+  const DEF = { ox: () => OX_DEFAULT, tq: () => TQ_DEFAULT, taste: () => TASTE_DEFAULT };
   const ctx = {
     S, P: () => S.pub, setPub, now: () => Net.now(), active, get opts() { return opts; }, get practice() { return !!opts.practice; },
     name: id => (S.players[id] ? nameOf(S.players[id]) : '?'),
@@ -413,6 +418,9 @@ async function startHost(code) {
     loadImg: id => Net.get('teachers/' + uid + '/img/' + id).then(url => new Promise(res => { if (!url) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url; })),
     botEv(id, e) { const now = Net.now(); try { G.onEv(ctx, Gs, id, Object.assign({ at: now, ct: now, n: Math.random(), q: S.pub.ask && S.pub.ask.key }, e)); } catch (err) { console.error(err); } }
   };
+
+  // 새 조이스틱 게임(js/joy.js)이 효과를 낼 때 쓰는 도구
+  const JH = { S, tell, stat, FX, name: id => ctx.name(id), toast: (id, b) => tell(id, { k: 'jt', b }), beep: (f, d, t) => beep(f, d, t), sweep: (a, b, d, t) => sweep(a, b, d, t), score: (id, n) => ctx.score(id, n) };
 
   /* 무궁화 꽃: 장승이 등을 보이면 "무궁화 꽃이 피었습니다"를 부른다.
      v3.6: 장승 목소리 파일(sounds/red)을 노래 시간(sim.vo)에 정확히 맞춰 튼다. 파일을 못 불러오면 예전처럼
@@ -461,7 +469,7 @@ async function startHost(code) {
     if (P.scene !== 'game') return null;
     if (P.ph === 'result') return S.t - (S.resT || 0) > 5.5 ? 'lobby' : null;   // 팡파레가 끝난 뒤에 잔잔히
     if (BGM_NONE[P.gid]) return null;
-    return BGM_ACTION[P.gid] ? 'action' : 'quiz';
+    return BGM_ACTION[P.gid] || JOYDEF[P.gid] ? 'action' : 'quiz';
   };
   SND.preload(['lobby', 'fanfare']);
 
@@ -494,6 +502,7 @@ async function startHost(code) {
       if (G) { try { G.draw(c, S, Gs, ctx); } catch (err) { console.error(err); } }
       else if (g === 'ox') { c.clearRect(0, 0, 1600, 900); if (OX3D.ready) { OX3D.attach(ox3box); OX3D.frame({ st: S.st, pub: P, players: S.players, me: null, tv: true, nameOf: pl => nameOf(pl) }); } else drawOX2D(c, S, OX3D.failed); drawOXHud(c, S); } else if (g === 'red') drawRed(c, S); else if (g === 'maze') { c.fillStyle = '#1e7fd6'; c.fillRect(0, 0, 1600, 900); c.save(); c.translate(MAZE_BOX.x, MAZE_BOX.y); c.scale(MAZE_BOX.s, MAZE_BOX.s); drawMaze(c, S); c.restore(); hudMaze(c, S); }
       else if (g === 'terr') { c.fillStyle = '#3a2f26'; c.fillRect(0, 0, 1600, 900); c.drawImage(terrBoardSmall(S), TERR_VIEW.x, TERR_VIEW.y); c.save(); c.translate(TERR_VIEW.x, TERR_VIEW.y); c.scale(TERR_VIEW.s, TERR_VIEW.s); drawTerr(c, S, true); c.restore(); hudTerr(c, S); } else if (g === 'worm') { c.save(); c.scale(1600 / 2400, 900 / 1350); drawWorm(c, S); c.restore(); hudWorm(c, S); }
+      else if (JOYDEF[g]) JOYDEF[g].draw(c, S);
       if (P.practice) pill(c, '연습판', 20, 820, 28, '#ffd400', INK, 'left');
       if (P.ph === 'intro') overlayIntro(P); else if (P.ph === 'count') overlayCount(P); else if (P.ph === 'result') overlayResult(P);
       if (P.paused) { c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, 0, 1600, 900); txt(c, '잠깐 멈춤', 800, 450, 140, '#fff'); }

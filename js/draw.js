@@ -329,7 +329,7 @@ function drawCharCached(c, x, y, s, seed, o) {
   const m = c.getTransform(), k = Math.hypot(m.a, m.b), es = Math.max(4, Math.round(s * k));
   const T = performance.now() / 1000, wf = (o.walk || 0) > 0.25 ? (((T * 13 + seed * 1.7) / (Math.PI / 3)) | 0) % 6 : -1;
   const fb = o.dir == null ? 0 : Math.round(Math.cos(o.dir) * 2), sb = o.dir == null ? 0 : Math.round(Math.sin(o.dir));
-  const key = [seed, es, o.hat || '', o.face || '', o.team != null ? o.team : '', wf, fb, sb, o.cheer ? 1 : 0, o.item === undefined ? itemOf(seed) : o.item || ''].join(',');
+  const key = [seed, es, o.hat || '', o.face || '', o.team != null ? o.team : '', wf, fb, sb, o.cheer ? 1 : 0, o.item === undefined ? itemOf(seed) : o.item || '', o.nofeet ? 1 : 0, o.ghost ? 1 : 0].join(',');   // v4.0: 발 없는 모습(범퍼카)·회색(펑)도 따로 저장
   let sp = CHAR_CACHE.get(key);
   if (sp) { CHAR_CACHE.delete(key); CHAR_CACHE.set(key, sp); }   // 최근에 쓴 그림을 뒤로(오래 안 쓴 것부터 지운다)
   if (!sp) {

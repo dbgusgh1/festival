@@ -98,7 +98,7 @@ async function startPlayer(code) {
         text: `${TEAM[k].s} ${TEAM[k].n} · ${(ts.cnt || [])[k] || 0}명`, onclick: () => { me.tm = k; Net.set(mine + '/tm', k); tpKey = ''; } }))));
   };
   const pv = el('canvas', { id: 'pv' }), pask = el('div', { id: 'pask', class: 'hidden' }), big = el('div', { class: 'big' }), sub = el('div', { class: 'sub' }), msg = el('div', { id: 'pmsg' }, [big, sub]);
-  const toast = el('div', { id: 'ptoast' }), knob = el('div', { id: 'pknob' }), jbase = el('div', { id: 'pbase' }, [knob]), joy = el('div', { id: 'pjoy' }, [jbase, el('div', { class: 'jhint', text: '여기를 밀어서 움직여요' })]);
+  const toast = el('div', { id: 'ptoast' }), knob = el('div', { id: 'pknob' }), jbase = el('div', { id: 'pbase' }, [knob]), joy = el('div', { id: 'pjoy' }, [el('div', { class: 'jhint', text: '화면 아무 곳이나 누르고 밀어요' })]);
   const nick = el('b', { text: me.n }), score = el('span', { text: '0점' }), place = el('div', { id: 'pplace' });
   const overlay = el('div', { id: 'pover', class: 'hidden' });
   // 연결이 늦을 때(폰이 잠들었다 깨거나 와이파이가 흔들릴 때): 안내 + 다시 연결 + 처음부터 다시 들어가기(같은 캐릭터로 돌아온다)
@@ -108,7 +108,7 @@ async function startPlayer(code) {
   let rlArm = 0; const rlBtn = el('button', { id: 'preload', title: '새로고침', text: '🔄', onclick: () => { if (performance.now() - rlArm < 3000) { rlBtn.textContent = '…'; location.reload(); return; } rlArm = performance.now(); rlBtn.textContent = '한 번 더!'; rlBtn.classList.add('arm'); setTimeout(() => { if (performance.now() - rlArm >= 2900) { rlBtn.textContent = '🔄'; rlBtn.classList.remove('arm'); } }, 3000); } });   // v3.7: 위쪽 띠에 들어가므로 짧게('새로고침' 글자는 넓은 화면에서만 CSS로 붙는다)   // 조이스틱 옆이라 실수로 눌리지 않게 두 번 눌러야 한다   // 렉이 걸리면 눌러요: 같은 캐릭터·점수로 다시 들어온다
   document.addEventListener('fullscreenchange', () => (fsBtn.textContent = FS.on() ? '🗗' : '⛶'));
   // v3.7: 새로고침 단추를 위쪽 띠로 옮김(아래 안내 글자를 가리던 문제). body.pl = 게임 화면(가로 화면 배치용)
-  app.replaceChildren(el('div', { id: 'ptop' }, [nick, score, place, rlBtn, fsBtn]), el('div', { id: 'pmid' }, [pv, pask, tpick, msg]), joy, toast, overlay, netBar);
+  app.replaceChildren(el('div', { id: 'ptop' }, [nick, score, place, rlBtn, fsBtn]), el('div', { id: 'pmid' }, [pv, pask, tpick, msg]), joy, jbase, toast, overlay, netBar);
   document.body.classList.add('pl');
   let hbAt = performance.now(), conn = true, lostAt = 0, kickAt = 0;
   Net.on(base + '/meta/hb', () => (hbAt = performance.now()));
@@ -128,7 +128,7 @@ async function startPlayer(code) {
   // (거의 늦게 온 만큼 + 0.06초. 그 사이 새 위치가 늦으면 0.08초까지 마지막 속도로 이어 가 멈칫하지 않게)
   const lag = [];
   Net.on(base + '/st', v => {
-    S.st = Sim.unpackSt(v, S.st); wormFix(S.st);   // Firebase가 빈 목록을 지워도 지렁이 자료 모양을 맞춘다
+    const J = JOYDEF[S.pub.gid]; S.st = J && J.unpack ? J.unpack(v, S.st) : Sim.unpackSt(v, S.st); wormFix(S.st);   // Firebase가 빈 목록을 지워도 지렁이 자료 모양을 맞춘다
     if (v && v.ts) { lag.push(Net.now() - v.ts); if (lag.length > 16) lag.shift(); if (lag.length >= 4) { const sv = lag.slice().sort((a, b) => a - b), p95 = sv[Math.min(sv.length - 1, Math.floor(sv.length * 0.95))], want = Math.max(120, Math.min(700, p95 + 60)); LERP.DELAY += (want - LERP.DELAY) * (want > LERP.DELAY ? 0.3 : 0.05); } }
   });   // 줄여서 보낸 상태(땅따먹기 선, 지렁이 몸·사탕 바뀐 것만)를 풀어 쓴다
   Net.on(base + '/grid', v => (S.grid = v));
@@ -143,22 +143,52 @@ async function startPlayer(code) {
     if (v.k === 'oxmsg' && ox && ox.ui && Net.now() - v.ts < 4000) oxToast(v.b, v.s, 1800);
     if (v.k === 'ox') lastOx = v.r; else if (v.k === 'res') lastRes = v; else if (v.k === 'end') { endInfo = v; showEnd(); }
     const TH = THEMES[S.pub.theme] || THEMES.city;
-    const T = { out: '삐익! 움직이다 걸렸어요', fin: `골인! ${v.rank}등`, cut: v.why === 'self' ? '내 선을 밟았어요! 기지에서 다시' : v.why === 'haz' ? TH.haz + '에 닿았어요! 기지에서 다시' : '선이 끊겼어요! 기지에서 다시 출발', block: '방패가 막아 줬어요!', slowed: '눈송이에 맞아 느려졌어요', die: v.out ? '😵 부활 5번을 다 썼어요! 탈락' : (v.why === 'mine' ? '가시에 찔렸어요! 2초 뒤 다시' : '흩어졌어요! 2초 뒤 다시 출발') + (v.life != null ? ` · 남은 부활 ${v.life}번` : ''), crab: '집게! 체크포인트로 돌아가요', cp: `🚩 체크포인트 ${v.n} 통과!`, warp: '🌀 순간 이동!', item: v.it ? ITEM_ICON[v.it][0] + ' ' + ITEM_ICON[v.it][2] + ' 획득!' : '' }[v.k];
+    const T = { out: '삐익! 움직이다 걸렸어요', fin: `골인! ${v.rank}등`, cut: v.why === 'self' ? '내 선을 밟았어요! 기지에서 다시' : v.why === 'haz' ? TH.haz + '에 닿았어요! 기지에서 다시' : '선이 끊겼어요! 기지에서 다시 출발', block: '방패가 막아 줬어요!', slowed: '눈송이에 맞아 느려졌어요', die: v.out ? '😵 부활 5번을 다 썼어요! 탈락' : (v.why === 'mine' ? '가시에 찔렸어요! 2초 뒤 다시' : '흩어졌어요! 2초 뒤 다시 출발') + (v.life != null ? ` · 남은 부활 ${v.life}번` : ''), crab: '집게! 체크포인트로 돌아가요', jt: v.b, cp: `🚩 체크포인트 ${v.n} 통과!`, warp: '🌀 순간 이동!', item: v.it ? ITEM_ICON[v.it][0] + ' ' + ITEM_ICON[v.it][2] + ' 획득!' : '' }[v.k];
     if (T && Net.now() - v.ts < 4000) { toast.textContent = T; toast.className = 'on'; toastT = performance.now(); if (navigator.vibrate) navigator.vibrate(60); }
   });
 
-  /* 조이스틱: 닿은 자리가 중심이 되고, 끄는 동안 화면이 스크롤되지 않는다 */
-  let jv = { x: 0, y: 0 }, sent = { x: 0, y: 0 }, pid = null, org = null, JR = 55;   // JR: 끝까지 미는 거리(태블릿은 조이스틱이 커서 더 길다)
+  /* 조이스틱(v4.0 떠다니는 조이스틱): 노란 칸뿐 아니라 게임 화면(위쪽 지도) 어디를 눌러도 그 자리가 중심이 된다.
+     예전에는 아래 칸 안에서만 잡혀서, 화면 위쪽을 누른 학생은 움직이지 못했다(가로 화면·작은 폰에서 칸이 좁음).
+     끝까지 민 뒤 더 끌면 동그라미가 손가락을 따라온다 → 손이 미끄러져도 계속 그 방향으로 움직인다.
+     동그라미(jbase)는 화면 기준(position: fixed)이라 칸 테두리만큼 어긋나지 않는다 */
+  let jv = { x: 0, y: 0 }, sent = { x: 0, y: 0 }, pid = null, org = null, JR = 55, capEl = null;   // JR: 끝까지 미는 거리(태블릿은 조이스틱이 커서 더 길다)
   const setKnob = () => (knob.style.transform = `translate(${jv.x * JR}px,${jv.y * JR}px)`);
-  joy.addEventListener('pointerdown', e => { pid = e.pointerId; JR = Math.max(40, (jbase.offsetWidth || 130) * 0.42); joy.setPointerCapture(pid); const r = joy.getBoundingClientRect(); org = { x: e.clientX, y: e.clientY }; jbase.style.left = e.clientX - r.left + 'px'; jbase.style.top = e.clientY - r.top + 'px'; jbase.classList.add('on'); e.preventDefault(); });
-  joy.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; let x = (e.clientX - org.x) / JR, y = (e.clientY - org.y) / JR; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } jv = { x, y }; setKnob(); sendJoy(false); e.preventDefault(); });
-  const up = e => { if (e.pointerId !== pid) return; pid = null; jv = { x: 0, y: 0 }; setKnob(); jbase.classList.remove('on'); sendJoy(true); };
-  joy.addEventListener('pointerup', up); joy.addEventListener('pointercancel', up);
+  const placeBase = (x, y) => { jbase.style.left = x + 'px'; jbase.style.top = y + 'px'; };
+  let restKey = '';
+  const restBase = () => {   // 손을 떼고 있을 때: 노란 칸 가운데(OX 3D는 왼쪽 아래)에 흐리게
+    if (pid != null || joy.classList.contains('hidden')) return;
+    const r = joy.getBoundingClientRect(), ox3 = document.body.classList.contains('ox3'), k = [r.left, r.top, r.width, r.height, ox3].join();
+    if (k === restKey) return; restKey = k;
+    if (ox3) placeBase(r.left + 87, r.bottom - 93); else placeBase(r.left + r.width / 2, r.top + r.height / 2);
+  };
+  addEventListener('resize', () => (restKey = ''));
+  const joyOn = () => !joy.classList.contains('hidden');
+  function joyDown(e) {
+    if (pid != null || !joyOn()) return false;
+    pid = e.pointerId; capEl = e.currentTarget; JR = Math.max(40, (jbase.offsetWidth || 130) * 0.42);
+    try { capEl.setPointerCapture(pid); } catch (er) { }
+    org = { x: e.clientX, y: e.clientY }; placeBase(e.clientX, e.clientY); jbase.classList.add('on'); restKey = '';
+    jv = { x: 0, y: 0 }; setKnob(); e.preventDefault(); return true;
+  }
+  function joyMove(e) {
+    if (e.pointerId !== pid) return;
+    let x = (e.clientX - org.x) / JR, y = (e.clientY - org.y) / JR; const m = Math.hypot(x, y);
+    if (m > 1) { x /= m; y /= m; if (m > 1.35) { org.x = e.clientX - x * JR * 1.35; org.y = e.clientY - y * JR * 1.35; placeBase(org.x, org.y); } }   // 너무 멀리 끌면 동그라미가 따라온다
+    jv = { x, y }; setKnob(); sendJoy(false); e.preventDefault();
+  }
+  const up = e => { if (e.pointerId !== pid) return; pid = null; capEl = null; jv = { x: 0, y: 0 }; setKnob(); jbase.classList.remove('on'); sendJoy(true); restBase(); };
+  for (const t of [joy, pv]) { t.addEventListener('pointermove', joyMove); t.addEventListener('pointerup', up); t.addEventListener('pointercancel', up); t.addEventListener('lostpointercapture', up); }
+  joy.addEventListener('pointerdown', joyDown);
   joy.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
   // 보내기: 손가락이 움직이면 바로(최대 1초 20번), 방향 16가지 × 세기 3단계로 정리해 같은 값은 다시 보내지 않는다
   let sentAt = 0;
-  const quant = () => { const m = Math.hypot(jv.x, jv.y); if (m < 0.15) return { x: 0, y: 0 }; const a = Math.round(Math.atan2(jv.y, jv.x) / (Math.PI / 8)) * (Math.PI / 8), g = m < 0.45 ? 0.4 : m < 0.8 ? 0.7 : 1; return { x: +(Math.cos(a) * g).toFixed(2), y: +(Math.sin(a) * g).toFixed(2) }; };
-  const sendJoy = force => { const q = quant(); if (q.x === sent.x && q.y === sent.y) return; const now = performance.now(); if (!force && now - sentAt < 50) return; sentAt = now; sent = q; Net.set(base + '/in/' + uid, q); };
+  /* 행동 단추(v4.0 새 조이스틱 게임: 💨 돌진·던지기): 누를 때마다 번호(a)를 하나 올려 조이스틱과 같이 보낸다 → 교실 화면이 새 번호를 보면 한 번 행동 */
+  let actN = 0, actKey = '';
+  const actBtn = el('button', { id: 'pact', class: 'hidden' });
+  actBtn.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); actN++; sendJoy(true); actBtn.classList.remove('pop'); void actBtn.offsetWidth; actBtn.classList.add('pop'); if (navigator.vibrate) navigator.vibrate(25); });
+  app.append(actBtn);
+  const quant = () => { const m = Math.hypot(jv.x, jv.y), A = actN ? { a: actN } : {}; if (m < 0.15) return Object.assign({ x: 0, y: 0 }, A); const a = Math.round(Math.atan2(jv.y, jv.x) / (Math.PI / 8)) * (Math.PI / 8), g = m < 0.45 ? 0.4 : m < 0.8 ? 0.7 : 1; return Object.assign({ x: +(Math.cos(a) * g).toFixed(2), y: +(Math.sin(a) * g).toFixed(2) }, A); };
+  const sendJoy = force => { const q = quant(); if (q.x === sent.x && q.y === sent.y && q.a === sent.a) return; const now = performance.now(); if (!force && now - sentAt < 50) return; sentAt = now; sent = q; Net.set(base + '/in/' + uid, q); };
   setInterval(() => sendJoy(true), 100);
 
   /* 이모션: 화면 가운데 내 캐릭터를 누르면 10가지 중 하나(바로 전과 다른 것)를 한다. 교실 화면의 내 캐릭터도 같이 움직인다 */
@@ -169,6 +199,7 @@ async function startPlayer(code) {
   }
   env.emote = emote; env.emo = () => myEmo;
   pv.addEventListener('pointerdown', e => {
+    if (joyDown(e)) return;   // 조이스틱 게임 중에는 화면 어디를 눌러도 조이스틱
     if (!emoBox) return; const r = pv.getBoundingClientRect(), k = pv.width / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     if (Math.hypot(x - emoBox.x, y - emoBox.y) < emoBox.r) emote();
   });
@@ -250,12 +281,14 @@ async function startPlayer(code) {
     cookieStage(overlay, '행운의 편지가 든 포춘쿠키').then(() => {
       const st = endInfo.st || {}, L = [];
       if (st.fall) L.push(`바닥이 ${st.fall}번 갈라져도 다시 돌아온 너,`); if (st.oxout) L.push(`OX에서 탈락해도 응원석에서 끝까지 친구들을 응원한 너,`); if (st.revive) L.push(`부활 미션을 ${st.revive}번 성공하고 다시 달려 나온 너,`); if (st.out) L.push(`술래에게 ${st.out}번 걸리고도 다시 달린 너,`); if (st.die) L.push(`지렁이가 ${st.die}번 흩어져도 다시 출발한 너,`); if (st.cut) L.push('선이 끊겨도 다시 그리러 나간 너,'); if (st.fin) L.push(`결승선을 ${st.fin}번 통과한 너,`); if (st.star) L.push(`응원석에서 별을 ${st.star}개 모아 친구들을 응원한 너,`); if (st.pred) L.push(`정답 예측을 ${st.pred}번 맞힌 눈치 백단 너,`); if (st.heartIn) L.push(`친구들에게 하트를 ${st.heartIn}개나 받은 너,`); if (st.heartOut) L.push(`살아남은 친구에게 하트를 ${st.heartOut}번 날려 준 너,`); if (st.mole) L.push(`두더지를 ${st.mole}마리나 잡은 날쌘 너,`); if (st.fix) L.push(`그림 ${st.fix}곳을 고쳐 준 꼼꼼한 너,`);
+      if (st.skystar) L.push(`하늘도시에 마음 별을 ${st.skystar}개 띄운 따뜻한 너,`);
+      for (const k in JOYDEF) if (JOYDEF[k].letter) L.push(...JOYDEF[k].letter(st));
       L.push(KIND_LINES[me.c % KIND_LINES.length]); L.push(KIND_LINES[(me.c + 3) % KIND_LINES.length]);
       overlay.replaceChildren(el('div', { class: 'letter' }, [el('div', { class: 'lt', text: `${me.n}에게 온 행운의 편지` }), ...L.map(t => el('p', { text: t })), S.pub.letter ? el('p', { class: 'tl', text: '선생님의 한마디: ' + S.pub.letter }) : null, el('div', { class: 'mission', text: '이 편지를 옆 친구에게 소리 내어 읽어 주면 행운이 두 배가 돼요.' })]));
     });
   }
 
-  const VIEW = { maze: 300, terr: 560, worm: 720 }; let miniTerr = null, miniRev = -1, miniAt = 0;
+  const VIEW = { maze: 300, terr: 560, worm: 1400 }; let miniTerr = null, miniRev = -1, miniAt = 0;   // v4.0 지렁이: 720 → 1400 (폰에서 둘레가 두 배 가까이 넓게 보여 부딪히기 전에 피할 수 있게)
   let frameErr = 0;
   function frame(ms) { try { frameBody(ms); } catch (e) { console.error(e); if (!frameErr++) setTimeout(() => { throw e; }); requestAnimationFrame(frame); } }
   function frameBody(ms) {
@@ -270,7 +303,7 @@ async function startPlayer(code) {
     pv.classList.toggle('hidden', !!askOn); pask.classList.toggle('hidden', !askOn);
     if (askOn && (P.ask.key !== askKey || !!P.ask.closed !== askClosed)) {
       if (P.ask.key !== askKey && !(lastMsg && performance.now() - lastMsg.rt < 4000)) lastMsg = null;
-      askKey = P.ask.key; askClosed = !!P.ask.closed; env.diff = null; env.c = me.c; env.name = me.n; env.marble = P.gid === 'marble'; env.hat = { mole: 'explorer', beat: 'band', taste: 'party', tquiz: 'party', memory: 'city', zoom: 'explorer', ten: 'city', solo: 'desert', marble: null, diff: 'night' }[P.gid];
+      askKey = P.ask.key; askClosed = !!P.ask.closed; env.diff = null; env.c = me.c; env.name = me.n; env.marble = P.gid === 'marble'; env.hat = { mole: 'explorer', beat: 'band', taste: 'party', tquiz: 'party', memory: 'city', zoom: 'explorer', ten: 'city', marble: null, diff: 'night' }[P.gid];
       env.teamColor = null;
       renderAsk(pask, P.ask, env); if (env.diff) env.diff.setImg(S.img);
     }
@@ -280,31 +313,37 @@ async function startPlayer(code) {
     const oxOn = P.scene === 'game' && P.gid === 'ox';
     document.body.classList.toggle('ox3', oxOn); document.body.classList.toggle('oxres', oxOn && P.ph === 'result');
     if (oxOn) oxFrame(P, st); else { OX3D.detach(); if (ox.ui) { ox.ui.root.remove(); ox.ui.rv.classList.add('hidden'); ox.rvOn = false; } }
-    joy.classList.toggle('hidden', !(play || (oxOn && P.ph !== 'result')));
+    joy.classList.toggle('hidden', !(play || (oxOn && P.ph !== 'result'))); jbase.classList.toggle('hidden', joy.classList.contains('hidden')); if (!joyOn() && pid != null) up({ pointerId: pid }); restBase();
     const ptxt = P.scene === 'game' || P.scene === 'fly' ? (g ? g.icon + ' ' + g.place : '') : P.scene === 'end' ? '🏫 교실' : '', pk = ptxt + (P.lv || '') + P.scene;
     if (place.dataset.k !== pk) { place.dataset.k = pk; place.replaceChildren(ptxt, (P.scene === 'game' || P.scene === 'fly') && P.lv ? el('span', { class: 'lvb', style: 'background:' + LVCOL[P.lv], text: LVNAME[P.lv] }) : ''); }
     let B = '', U = '', cls = '';
-    const view = P.scene === 'game' && VIEW[P.gid] && S.st && (P.ph !== 'intro' || P.gid === 'worm'); emoBox = null;   // 사탕 나라는 출발 전에도 내 위치를 보여 준다
+    const J = P.scene === 'game' ? JOYDEF[P.gid] : null, VW = VIEW[P.gid] || (J && J.view);   // v4.0 새 조이스틱 게임(js/joy.js)
+    const view = P.scene === 'game' && VW && S.st && (P.ph !== 'intro' || P.gid === 'worm' || J); emoBox = null;
+    const act = J && J.act && play && P.ph === 'play' && !P.paused ? J.act(P, st, uid) : null;
+    if (actBtn.classList.contains('hidden') === !!act) actBtn.classList.toggle('hidden', !act);
+    if (act) { const k = act.label + '|' + !!act.ready; if (k !== actKey) { actKey = k; actBtn.textContent = act.label; actBtn.classList.toggle('wait', !act.ready); } }   // 사탕 나라는 출발 전에도 내 위치를 보여 준다
     if (view) {
       let mx = cam.x, my = cam.y;
       let ck = 0.25;
       if (P.gid === 'worm') {   // 내 지렁이 머리(부드럽게 미끄러지는 자리)를 화면 가운데에 둔다 → 바닥이 뚝뚝 끊기지 않고 흘러간다
         const wm = st.w && st.w[uid], sm = wormSync(S)[uid];
         if (sm && sm.path) { mx = sm.hx; my = sm.hy; ck = Math.hypot(mx - cam.x, my - cam.y) > 400 ? 1 : 0.45; } else if (wm && wm[2] && wm[2].length) { mx = wm[2][0]; my = wm[2][1]; }
-      } else if (st.p && st.p[uid] && (P.gid === 'maze' || P.gid === 'terr')) {   // 이번 장면의 부드러운 내 위치를 먼저 계산해 카메라를 정확히 맞춘다(그리기도 같은 값을 쓴다)
+      } else if (st.p && st.p[uid] && (P.gid === 'maze' || P.gid === 'terr' || J)) {   // 이번 장면의 부드러운 내 위치를 먼저 계산해 카메라를 정확히 맞춘다(그리기도 같은 값을 쓴다)
         const d = lerpTo(S.disp, uid, st.p[uid][0], st.p[uid][1]); mx = d.x; my = d.y; ck = 1;
       } else if (st.p && st.p[uid]) { mx = st.p[uid][0]; my = st.p[uid][1]; }
       cam.x += (mx - cam.x) * ck; cam.y += (my - cam.y) * ck;
-      const sc = pv.width / VIEW[P.gid];
-      c.fillStyle = P.gid === 'maze' ? '#1e7fd6' : P.gid === 'worm' ? '#ff8fc7' : '#222'; c.fillRect(0, 0, pv.width, pv.height);
+      const sc = pv.width / VW;
+      c.fillStyle = J ? J.bg : P.gid === 'maze' ? '#1e7fd6' : P.gid === 'worm' ? '#ff8fc7' : '#222'; c.fillRect(0, 0, pv.width, pv.height);
       c.setTransform(sc, 0, 0, sc, pv.width / 2 - cam.x * sc, pv.height / 2 - cam.y * sc);
       const hw = pv.width / sc / 2, hh = pv.height / sc / 2; VIEWBOX = { x0: cam.x - hw, x1: cam.x + hw, y0: cam.y - hh, y1: cam.y + hh };   // 화면 밖은 그리지 않는다
-      try { if (P.gid === 'maze') drawMaze(c, S); else if (P.gid === 'terr') drawTerr(c, S); else drawWorm(c, S); } finally { VIEWBOX = null; }
+      try { if (J) J.phone(c, S); else if (P.gid === 'maze') drawMaze(c, S); else if (P.gid === 'terr') drawTerr(c, S); else drawWorm(c, S); } finally { VIEWBOX = null; }
+      if (J && J.mini && pv.width > 40) { const mw = pv.width * 0.34, mh = mw * J.miniRatio; c.setTransform(1, 0, 0, 1, 0, 0); J.mini(c, S, { x: pv.width - mw - 8 * dpr, y: 8 * dpr, w: mw, h: mh }, dpr, t); }
       if (P.gid === 'worm') {   // 내 지렁이 표시: 출발 전·다시 나타난 직후에는 크게 깜빡이는 동그라미, 오른쪽 위에는 전체 지도
         const ws = st.w || {}, mw = ws[uid];
         if (mw) { if (S.wDead && !mw[1]) S.wRing = t + 2.5; S.wDead = !!mw[1]; }
         const ring = mw && !mw[1] && mw[2] && mw[2].length && (P.ph === 'intro' || P.ph === 'count' || t < (S.wRing || 0));
         if (ring) { const r = 70 + Math.sin(t * 8) * 12, hs = (S.wsm || {})[uid], hx = hs && hs.path ? hs.hx : mw[2][0], hy = hs && hs.path ? hs.hy : mw[2][1]; c.lineWidth = 8; c.strokeStyle = '#fff'; c.beginPath(); c.arc(hx, hy, r, 0, 7); c.stroke(); c.lineWidth = 5; c.strokeStyle = '#e63946'; c.stroke(); txt(c, '▼ 여기가 나!', hx, hy - r - 26, 30, '#e63946', 'center', '#fff'); }
+        else if (mw && !mw[1] && mw[2] && mw[2].length) { const hs = (S.wsm || {})[uid], hx = hs && hs.path ? hs.hx : mw[2][0], hy = hs && hs.path ? hs.hy : mw[2][1]; c.lineWidth = 6; c.strokeStyle = '#e63946'; c.beginPath(); c.arc(hx, hy, 34, 0, 7); c.stroke(); txt(c, '▼ 나', hx, hy - 70, 56, '#e63946', 'center', '#fff'); }   // v4.0 넓게 볼 때도 내 지렁이가 어디인지 늘 표시
         const MW = 2400, MH = 1350, mwid = pv.width * 0.36, mhei = mwid * MH / MW, ox = pv.width - mwid - 8 * dpr, oy = 8 * dpr, k = mwid / MW;
         c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = 'rgba(255,240,248,.92)'; c.fillRect(ox, oy, mwid, mhei); c.lineWidth = 2 * dpr; c.strokeStyle = '#e6398b'; c.strokeRect(ox, oy, mwid, mhei);
         for (const id in ws) { const w = ws[id]; if (id === uid || w[1] || !w[2] || !w[2].length) continue; c.fillStyle = 'rgba(80,60,90,.55)'; c.beginPath(); c.arc(ox + w[2][0] * k, oy + w[2][1] * k, 2.2 * dpr, 0, 7); c.fill(); }
@@ -357,6 +396,7 @@ async function startPlayer(code) {
         else { B = `${P.round}판 끝`; U = '다음 판을 기다려요'; }
       } else if (P.gid === 'maze') { if (my && my[2] === 'fin') { B = `보물 발견! ${my[3]}등`; cls = 'green'; } else { U = `출구는 오른쪽 끝 · 🚩 ${my ? my[5] || 0 : 0}/2${(st.cr || []).length ? ' · 게 조심' : ''} · 남은 ${Math.ceil(st.left || 0)}초`; } }
       else if (P.gid === 'terr') { if (my) { const fx = []; if (my[3] > 0) fx.push(`⚡ 번개 ${my[3]}초`); if (my[4] > 0) fx.push(`🛡 방패 ${my[4]}초`); if (my[5] > 0) fx.push(`❄ 느려짐 ${my[5]}초`); const T = TEAM[my[2]], stars = (st.lm || []).filter(o => o === my[2]).length; U = `${T.s} ${T.n}팀 ${(st.pc || [])[my[2]] || 0}%${stars ? ' ★' + stars : ''} · 남은 ${Math.ceil(st.left || 0)}초` + (fx.length ? ' · ' + fx.join(' ') : ''); } }
+      else if (J) { const a = J.status(P, st, uid) || []; B = a[0] || ''; U = a[1] || ''; cls = a[2] || ''; }
       else if (P.gid === 'worm') { const ws = st.w || {}, mw = ws[uid]; if (mw) { const lf = mw[3] != null ? mw[3] : 5; if (mw[1] === 2) { B = '탈락!'; U = '부활 5번을 다 썼어요 · 큰 화면에서 친구들을 응원해요'; cls = 'red'; } else if (mw[1]) { B = '흩어졌어요!'; U = `2초 뒤 다시 출발 · 남은 부활 ${lf}번`; } else if (P.ph === 'intro' || P.ph === 'count') { B = '빨간 동그라미가 내 지렁이!'; U = '오른쪽 위 작은 지도에서 내 위치를 확인해요'; } else { const rank = 1 + Object.keys(ws).filter(i => ws[i][0] > mw[0]).length; U = `길이 ${mw[0]} · ${rank}등 · ❤ 부활 ${lf}번 · 남은 ${Math.ceil(st.left || 0)}초`; } } }
       if (P.paused) { B = '잠깐 멈춤'; U = ''; }
     }
