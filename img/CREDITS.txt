@@ -1,0 +1,4 @@
+틀린 그림 찾기 「상」 사진 (Unsplash License — 무료, 출처 표기 의무 없음. 화면에는 '사진: Unsplash'로 표시)
+- diff_market*.jpg     : https://images.unsplash.com/photo-1676069096057-b95d34cb27d8
+- diff_playground*.jpg : https://images.unsplash.com/photo-1759776050712-2b7880af8cd4 (사진 속 사람 1명은 두 장 모두에서 지움)
+_b 파일은 OpenCV로 5곳을 손으로 바꾼 것. 바꾼 곳 좌표는 js/games2.js DIFF_PHOTOS.

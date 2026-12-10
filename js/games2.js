@@ -674,7 +674,8 @@ const GAMEDEF = {
     setup(ctx) {
       const mine = ctx.photos('diff'), scenes = shuffle(Object.keys(ART.SCENES)).map(k => ({ scene: k }));
       // 기본 사진 그림: 그 난이도일 때 맨 앞에 나온다 (연습판 제외)
-      if (!ctx.practice) Object.keys(DIFF_PHOTOS).filter(k => DIFF_PHOTOS[k].lv === LVOF(ctx)).forEach(k => scenes.unshift({ photo: k }));
+      // v4: 그 난이도의 진짜 사진을 섞어서 맨 앞에(상 = 사진 3장), 모자라면 그림 장면으로 채운다 (연습판 제외)
+      if (!ctx.practice) scenes.unshift(...shuffle(Object.keys(DIFF_PHOTOS).filter(k => DIFF_PHOTOS[k].lv === LVOF(ctx))).map(k => ({ photo: k })));
       let list = ctx.opts.src === 'mine' && mine.length ? mine : ctx.opts.src === 'mix' ? shuffle(scenes.concat(mine)) : scenes;
       list = list.slice(0, ctx.practice ? 1 : (ctx.opts.n || 3));
       return { list, i: -1, fixedBy: {}, total: 0, found: 0, a: document.createElement('canvas'), b: document.createElement('canvas') };
@@ -684,8 +685,8 @@ const GAMEDEF = {
       g.i++; if (g.i >= g.list.length) return ctx.done();
       const it = g.list[g.i]; [g.a, g.b].forEach(cv => { cv.width = 1600; cv.height = 900; });
       const A = g.a.getContext('2d'), B = g.b.getContext('2d');
-      const lv = LVOF(ctx); g.lv = lv;
-      if (it.photo) { const P = DIFF_PHOTOS[it.photo], ld = u => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = u; }); const [ia, ib] = await Promise.all([ld(P.a), ld(P.b)]); if (ia) A.drawImage(ia, 0, 0, 1600, 900); if (ib) B.drawImage(ib, 0, 0, 1600, 900); g.spots = P.spots.map(s => ({ x: s.x, y: s.y, r: s.r })); g.title = P.title; }
+      const lv = LVOF(ctx); g.lv = lv; g.credit = '';
+      if (it.photo) { const P = DIFF_PHOTOS[it.photo], ld = u => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = u; }); const [ia, ib] = await Promise.all([ld(P.a), ld(P.b)]); if (ia) A.drawImage(ia, 0, 0, 1600, 900); if (ib) B.drawImage(ib, 0, 0, 1600, 900); g.spots = P.spots.map(s => ({ x: s.x, y: s.y, r: s.r })); g.title = P.title; g.credit = P.credit || ''; }
       else if (it.scene) { const d = ART.makeDiffs(it.scene, ctx.practice ? 3 : (ctx.opts.spots || [0, 3, 5, 7][lv]), (Math.random() * 1e9) | 0, lv); ART.renderScene(A, it.scene, d.objs, false); ART.renderScene(B, it.scene, d.objs, true); g.spots = d.spots; g.title = ART.SCENES[it.scene].name; }
       else { const img = await ctx.loadImg(it.id); if (img) ART.cover(A, img); B.drawImage(g.a, 0, 0); ART.mutatePhoto(B, it.spots || []); g.spots = (it.spots || []).map(s => ({ x: s.x, y: s.y, r: s.r })); g.title = it.title || '사진'; }
       g.fixed = g.spots.map(() => null); g.miss = {}; g.lock = {}; g.cand = {}; g.total += g.spots.length;
@@ -742,6 +743,7 @@ const GAMEDEF = {
       [[g.a, 40, '원본'], [g.b, 810, '틀린 그림']].forEach(([cv, x, label], k) => {
         rr(c, x - 14, y - 14, fw + 28, fh + 28, 10, '#b8860b', '#5a3e00', 6); c.drawImage(cv, x, y, fw, fh);
         txt(c, label, x + fw / 2, y + fh + 50, 34, '#2b2118');
+        if (k === 1 && g.credit) txt(c, g.credit, x + fw, y + fh + 50, 20, '#6b5a45', 'right');
         {   // 찾은 곳: 원본과 틀린 그림 양쪽에 빨간 동그라미만 (그림은 바꾸지 않아 친구들이 비교할 수 있다)
           const s = fw / 1600;
           df.fixed.forEach(f => { c.strokeStyle = '#fff'; c.lineWidth = 10; c.beginPath(); c.arc(x + f.x * s, y + f.y * s, f.r * s + 4, 0, 7); c.stroke(); c.strokeStyle = '#e63946'; c.lineWidth = 6; c.stroke(); });
@@ -776,6 +778,21 @@ var DIFF_PHOTOS = {
     { x: 700, y: 770, r: 72 },   // 초록 둥근 의자 → 남색
     { x: 278, y: 512, r: 36 },   // 선반 위 황금색 화병 → 청록색
     { x: 188, y: 455, r: 32 }    // 둘째 칸 하얀 작은 병 두 개가 없어짐
+  ] },
+  // v4: Unsplash 무료 사진(Unsplash License) 위에 손으로 5곳을 바꿈. 원본 사진 주소는 img/CREDITS.txt
+  market: { a: 'img/diff_market.jpg', b: 'img/diff_market_b.jpg', title: '과일·채소 시장', lv: 3, credit: '사진: Unsplash', spots: [
+    { x: 1092, y: 556, r: 52 },  // 파란 가격표 → 빨간 가격표
+    { x: 300, y: 445, r: 60 },   // 빨간 파프리카 하나 → 노란 파프리카
+    { x: 1283, y: 428, r: 44 },  // 레몬 하나 → 라임(초록)
+    { x: 614, y: 281, r: 46 },   // 빨간 토마토 하나 → 초록 토마토
+    { x: 1338, y: 852, r: 40 }   // 당근 묶은 하늘색 테이프 → 노란 테이프
+  ] },
+  playground: { a: 'img/diff_playground.jpg', b: 'img/diff_playground_b.jpg', title: '알록달록 놀이터', lv: 3, credit: '사진: Unsplash', spots: [
+    { x: 225, y: 585, r: 66 },   // 왼쪽 초록 미끄럼틀 마디 → 보라
+    { x: 1368, y: 588, r: 56 },  // 오른쪽 보라 미끄럼틀 마디 → 주황
+    { x: 667, y: 472, r: 46 },   // 노란 판의 토성 그림이 없어짐
+    { x: 745, y: 198, r: 32 },   // 지붕 뿔 하나 → 파란 뿔
+    { x: 812, y: 645, r: 64 }    // 노란 사다리 → 빨간 사다리
   ] }
 };
 
