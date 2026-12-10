@@ -50,11 +50,11 @@ const GAMEDEF = {
   mole: {
     CFG: [null,
       { cols: 3, rows: 3, up: 2200, gap: [1200, 2200], max: 1, gold: 0, bomb: 0, n: 10, any: true },
-      { cols: 3, rows: 3, up: 1700, gap: [600, 1400], max: 1, gold: 0.15, bomb: 0, n: 14 },
+      { cols: 4, rows: 3, up: 1450, gap: [350, 1000], max: 2, gold: 0.15, bomb: 0.16, n: 18 },
       { cols: 4, rows: 4, up: 1300, gap: [250, 900], max: 2, gold: 0.12, bomb: 0.22, n: 20 }],
     setup(ctx) {
       const lv = LVOF(ctx), cf = this.CFG[lv], holes = [];
-      const fw = cf.cols === 4 ? 250 : 320, fh = cf.cols === 4 ? 140 : 175, x0 = 800 - (cf.cols - 1) * fw / 2, y0 = cf.cols === 4 ? 345 : 390;
+      const fw = cf.cols === 4 ? 250 : 320, fh = cf.cols === 4 ? (cf.rows === 4 ? 140 : 160) : 175, x0 = 800 - (cf.cols - 1) * fw / 2, y0 = cf.cols === 4 ? (cf.rows === 4 ? 345 : 390) : 390;
       for (let r = 0; r < cf.rows; r++) for (let q = 0; q < cf.cols; q++) holes.push([x0 + q * fw, y0 + r * fh]);
       if (cf.any) ctx.ask({ type: 'tap', theme: 'mole', label: '🔨 뿅망치', hint: '두더지가 나오면 화면 아무 곳이나 탭!' });
       else ctx.ask({ type: 'holes', cols: cf.cols, rows: cf.rows, label: '🔨 큰 화면과 같은 구멍을 탭!' });
@@ -277,7 +277,10 @@ const GAMEDEF = {
 
   /* ═════ 04 선생님 퀴즈 ═════ */
   tquiz: {
-    setup(ctx) { return { qs: ctx.pool('tq', ctx.practice ? 1 : (ctx.opts.n || 5)), i: -1, tot: {} }; },
+    setup(ctx) {
+      const pick = (Array.isArray(ctx.opts.tqPick) ? ctx.opts.tqPick : []).filter(q => q && typeof q.q === 'string' && Array.isArray(q.o) && q.o.length >= 2 && q.o.length <= 4).slice(0, 30);
+      return { qs: ctx.practice ? (pick.length ? pick.slice(0, 1) : ctx.pool('tq', 1)) : pick.length ? pick : ctx.pool('tq', ctx.opts.n || 5), i: -1, tot: {} };
+    },
     begin(ctx, g) { this.q(ctx, g); },
     q(ctx, g) {
       g.i++; if (g.i >= g.qs.length) return ctx.done();
@@ -331,7 +334,7 @@ const GAMEDEF = {
     round(ctx, g) {
       if (g.r >= g.R) return ctx.done();
       g.r++; g.votes = {};
-      const lv = LVOF(ctx), [cols, rows, show] = [null, [3, 3, 8000], [4, 3, 6000], [4, 4, 5000]][lv], N = cols * rows;
+      const lv = LVOF(ctx), [cols, rows, show] = [null, [3, 3, 10000], [4, 3, 10000], [4, 4, 10000]][lv], N = cols * rows;
       const items = shuffle(STORE_ITEMS).slice(0, N), kind = lv === 3 ? (g.r % 3 ? 'where' : 'what') : g.r % 2 ? 'what' : 'where';
       const corners = [0, cols - 1, N - cols, N - 1], cell = kind === 'what' ? (lv === 3 ? (Math.random() * N) | 0 : corners[(Math.random() * 4) | 0]) : (Math.random() * N) | 0;
       const CN = { [corners[0]]: '맨 왼쪽 위', [corners[1]]: '맨 오른쪽 위', [corners[2]]: '맨 왼쪽 아래', [corners[3]]: '맨 오른쪽 아래' };

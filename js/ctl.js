@@ -22,10 +22,19 @@ function buildControl(root, ctx) {
   const pr = el('input', { type: 'checkbox', onchange: e => (o.practice = e.target.checked) });
   const kIn = el('input', { type: 'number', min: 1, max: 50, value: 3, class: 'num', onchange: e => (o.k = Math.max(1, parseInt(e.target.value, 10) || 1)) });
   const lvBtns = [1, 2, 3].map(v => el('button', { class: 'lvbtn lv' + v + (o.lv === v ? ' on' : ''), text: ['', '하 · 쉽게', '중 · 보통', '상 · 어렵게'][v], onclick: () => { o.lv = v; lvBtns.forEach((b, k) => b.classList.toggle('on', k + 1 === v)); } }));
+  // 선생님 퀴즈 문제 고르기: 기본 문제 + 내 문제 중에서 체크. 안 고르면 무작위 5개
+  const tqList = el('div', { class: 'tqlist' }), tqInfo = el('span', { class: 'hint' }); let tqMine = [];
+  const tqAll = () => TQ_DEFAULT.map(q => Object.assign({ src: '기본' }, q)).concat(tqMine.map(q => Object.assign({ src: '내 문제' }, q)));
+  let tqOrder = []; const tqSync = () => { const all = tqAll(), on = [...tqList.querySelectorAll('input:checked')].map(i => all[+i.value]).filter(Boolean); tqOrder = tqOrder.filter(t => on.some(q => q.q === t)).concat(on.map(q => q.q).filter(t => !tqOrder.includes(t))); o.tqPick = tqOrder.map(t => on.find(q => q.q === t)).map(q => ({ q: q.q, o: q.o, a: q.a != null ? q.a : null })); tqInfo.textContent = o.tqPick.length ? `${o.tqPick.length}문제 골랐어요 (고른 순서대로 나와요)` : '안 고르면 무작위 5문제'; };
+  const tqDraw = () => { const keep = new Set((o.tqPick || []).map(q => q.q)); tqList.replaceChildren(...tqAll().map((q, k) => el('label', { class: 'tqrow' }, [el('input', { type: 'checkbox', value: k, checked: keep.has(q.q) || null, onchange: tqSync }), el('span', { text: `[${q.src}] ${q.q} — ${q.o.join(' / ')}` })]))); tqSync(); };
+  if (Net.uid()) Net.on('teachers/' + Net.uid() + '/q/tq', v => { tqMine = Object.values(v || {}); tqDraw(); });
+  const tqBox = el('details', { class: 'plbox' }, [el('summary', { text: '🎤 선생님 퀴즈 문제 고르기' }), el('div', { class: 'row wrap' }, [btn('모두 고르기', () => { tqList.querySelectorAll('input').forEach(i => (i.checked = true)); tqSync(); }, 'sm'), btn('모두 빼기', () => { tqList.querySelectorAll('input').forEach(i => (i.checked = false)); tqSync(); }, 'sm'), tqInfo]), tqList,
+    el('div', { class: 'hint', text: '내 문제는 선생님 첫 화면의 「문제·사진 관리」에서 추가해요. 고른 뒤 아래 🎤 퀴즈쇼 스튜디오를 누르세요.' })]);
+  tqDraw();
   const bRestart = btn('🔄 지금 게임 다시하기 (아래에서 고른 난이도·설정으로)', () => send({ t: 'restart', o: Object.assign({}, o) }), 'warn');
   const dest = el('div', { class: 'cblk' }, [h('난이도와 여행지 고르기 (누르면 바로 날아가요)'), bRestart,
     el('div', { class: 'lvrow' }, [el('span', { text: '난이도' }), ...lvBtns]),
-    grid]);
+    grid, tqBox]);
   const more = el('div', { class: 'cblk' }, [h('세부 설정 (필요할 때만)'),
     el('div', { class: 'opts' }, [lab('연습판', pr),
       lab('문제 출처', sel('src', [['default', '기본 문제'], ['mine', '내 문제'], ['shared', '공용 창고'], ['mix', '모두 섞어서']])),

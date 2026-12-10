@@ -286,3 +286,8 @@ select.tm option { color: #222; background: #fff; }
   #pmsg.slim .sub { font-size: 21px; }
   #oxui { zoom: 1.45; }   /* OX 3D 화면 위의 문제 띠·단추를 태블릿에서 크게(조이스틱은 따로 커짐) */
 }
+
+/* 선생님 퀴즈 문제 고르기 */
+.tqlist{max-height:260px;overflow:auto;margin:6px 0}
+.tqrow{display:flex;gap:8px;align-items:flex-start;padding:4px 2px;font-size:14px;line-height:1.35;cursor:pointer}
+.tqrow input{margin-top:3px;flex:none;width:18px;height:18px}
