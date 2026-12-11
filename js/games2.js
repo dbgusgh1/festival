@@ -977,6 +977,84 @@ const GAMEDEF = {
         if (sk.pages > 1) txt(c, `${sk.page} / ${sk.pages}쪽`, 1500, 880, 26, '#fff', 'right');
       }
     }
+  },
+
+  /* ═════ 23 겹치면 사라지는 다리 (용암 협곡) ═════
+     판마다 다리 블록 6~8가지 중 하나를 폰에서 몰래 고른다(마감 전엔 바꿀 수 있음).
+     같은 블록을 고른 사람이 적을수록 멀리 간다: 혼자 3칸 · 2명 2칸 · 3명 1칸 · 4명 이상은 와르르 0칸.
+     상에는 ⭐황금 블록: 혼자 고르면 5칸, 둘 이상이면 0칸. 6판 뒤 멀리 간 순(같으면 공동).
+     하: 블록 8가지·15초 · 중: 6가지·10초 · 상: 6가지(황금 포함)·7초 */
+  bridge: {
+    KINDS: [['빨강', '#ff5a5f', '▬'], ['파랑', '#3d8bff', '■'], ['초록', '#27b56a', '▲'], ['노랑', '#e0b000', '◆'], ['보라', '#8a3ffc', '●'], ['주황', '#ff8a1c', '✚'], ['분홍', '#ff6fae', '♥'], ['하늘', '#22b8d6', '★']],
+    SHAPE: [[[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [1, 1]], [[0, 0], [0, 1], [1, 1], [2, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]], [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]], [[0, 0], [2, 0], [0, 1], [1, 1], [2, 1]], [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]]],
+    GOAL: 15,
+    setup(ctx) {
+      const lv = LVOF(ctx), n = ctx.practice ? 2 : (ctx.opts.n || 6), K = lv === 1 ? 8 : 6;
+      ctx.setPub({ br: { n: 0, total: n, lv, K } });
+      return { lv, n, K, i: 0, dist: {}, gain: {}, T: [0, 15000, 10000, 7000][lv], gold: lv === 3 ? K - 1 : -1 };
+    },
+    begin(ctx, g) { ctx.setPub({ ph: 'play' }); this.round(ctx, g); },
+    opts(g) { return Array.from({ length: g.K }, (_, k) => k === g.gold ? ['황금', '#c99a00', '⭐'] : this.KINDS[k]); },
+    round(ctx, g) {
+      if (g.i >= g.n) return ctx.done();
+      g.i++; g.picks = {}; g.open = true; g.until = ctx.now() + g.T; g.cntT = null;
+      const O = this.opts(g);
+      ctx.ask({ type: 'choice', opts: O.map(o => o[0]), colors: O.map(o => o[1]), syms: O.map(o => o[2]), label: '🧱 다리 블록을 하나 골라요 · 남들과 겹치면 와르르!', change: true });
+      ctx.setPub({ br: Object.assign({}, ctx.P().br, { n: g.i, until: g.until, T: g.T / 1000, cnt: 0, rev: null, dist: g.dist }) });
+      ctx.beep(660, 0.08);
+      ctx.after(g.T, () => this.close(ctx, g));
+    },
+    stepsFor(g, k, c) { if (k === g.gold) return c === 1 ? 5 : 0; return c === 1 ? 3 : c === 2 ? 2 : c === 3 ? 1 : 0; },
+    close(ctx, g) {
+      g.open = false; ctx.askClose();
+      const cnt = Array(g.K).fill(0); Object.values(g.picks).forEach(k => cnt[k]++);
+      const rev = cnt.map((c, k) => [c, this.stepsFor(g, k, c)]);
+      ctx.active().forEach(id => {
+        const k = g.picks[id];
+        if (k == null) { ctx.tell(id, { k: 'msg', b: '블록을 안 골랐어요', s: '이번 판은 제자리 · 다음 판에 꼭!', c: '' }); return; }
+        const [c, st] = rev[k]; g.dist[id] = (g.dist[id] || 0) + st; g.gain[id] = st; if (st) ctx.score(id, st * 5);
+        ctx.tell(id, st ? { k: 'msg', b: c === 1 ? (k === g.gold ? '⭐ 황금 독차지! 5칸 전진' : '혼자 골랐어요! 3칸 전진') : `${c}명이 같이 골라 ${st}칸 전진`, s: `지금까지 ${g.dist[id]}칸`, c: 'green' } : { k: 'msg', b: '와르르! 0칸', s: `${c}명이나 같은 블록을 골랐어요`, c: 'red' });
+        if (st === 0) ctx.stat(id, 'brfall'); else if (c === 1) ctx.stat(id, 'bralone');
+      });
+      ctx.setPub({ br: Object.assign({}, ctx.P().br, { cnt: Object.keys(g.picks).length, rev, dist: g.dist, revT: ctx.now() }) });
+      rev.forEach(([c, st], k) => ctx.after(300 + k * 260, () => { if (c) { if (st) ctx.beep(500 + st * 120, 0.06); else { ctx.beep(140, 0.18, 'sawtooth'); FX.shake(4); } } }));
+      ctx.after(300 + g.K * 260 + 2600, () => this.round(ctx, g));
+    },
+    onEv(ctx, g, id, e) {
+      if (e.k !== 'ans' || !g.open || !(e.v >= 0 && e.v < g.K)) return; g.picks[id] = e.v | 0;
+      if (!g.cntT) g.cntT = ctx.after(500, () => { g.cntT = null; if (g.open) ctx.setPub({ br: Object.assign({}, ctx.P().br, { cnt: Object.keys(g.picks).length }) }); });
+    },
+    bot(ctx, g, id) { if (g.open && g.picks[id] == null && Math.random() < 0.2) ctx.botEv(id, { k: 'ans', v: Math.random() < 0.3 ? 0 : (Math.random() * g.K) | 0 }); },
+    end(ctx, g) { return { type: 'solo', title: '다리를 건넌 칸 수', unit: '칸', rows: Sim.rankBy(ctx.active().map(id => ({ id, v: g.dist[id] || 0 })), o => o.v, true) }; },
+    block(c, x, y, s, k, O, broken, t) {
+      const col = O[k] ? O[k][1] : '#999', sh = this.SHAPE[k % this.SHAPE.length];
+      sh.forEach(([bx, by], m) => { const dx = broken ? Math.sin(m * 2 + k) * (t * 120) : 0, dy = broken ? t * t * 600 : 0; c.globalAlpha = broken ? Math.max(0, 1 - t * 0.8) : 1; rr(c, x + bx * s + dx, y + by * s + dy, s - 4, s - 4, 6, col, INK, 3); });
+      c.globalAlpha = 1;
+    },
+    draw(c, S, g) {
+      const P = S.pub, br = P.br || {}, t = S.t, now = Net.now(), K = br.K || 6, O = g ? this.opts(g) : this.KINDS.slice(0, K);
+      const lg = c.createLinearGradient(0, 0, 0, 900); lg.addColorStop(0, '#3b1a12'); lg.addColorStop(0.35, '#7a2a12'); lg.addColorStop(1, '#ff6a1a'); c.fillStyle = lg; c.fillRect(0, 0, 1600, 900);
+      for (let k = 0; k < 40; k++) { const x = (k * 197 + t * 20) % 1700 - 50, y = 640 + (k * 53) % 240; c.fillStyle = `rgba(255,${180 + (k % 3) * 25},60,${0.35 + 0.25 * Math.sin(t * 3 + k)})`; c.beginPath(); c.arc(x, y, 6 + (k % 4) * 3, 0, 7); c.fill(); }
+      // 블록 고르기 판(위)
+      const cw = Math.min(180, 1400 / K);
+      for (let k = 0; k < K; k++) {
+        const x = 800 - (K * cw) / 2 + k * cw, y = 40, rv = br.rev && br.rev[k], q = br.revT ? Math.max(0, (now - br.revT - 300 - k * 260) / 1000) : 0, shown = rv && q > 0;
+        card(c, x + 6, y, cw - 12, 200, 20, shown ? (rv[1] ? '#e9ffe9' : '#ffe1e1') : '#fff');
+        this.block(c, x + cw / 2 - 40, y + 26, 22, k, O, shown && !rv[1], Math.min(1.2, q));
+        txt(c, O[k] ? (k === (g && g.gold) ? '⭐ ' : '') + O[k][0] : '', x + cw / 2, y + 128, 26, O[k] ? O[k][1] : '#222');
+        if (shown) txt(c, rv[0] ? `${rv[0]}명 → ${rv[1] ? '+' + rv[1] + '칸' : '와르르'}` : '0명', x + cw / 2, y + 170, 24, rv[1] ? '#1e7a3a' : '#b3261e');
+        else if (P.ph === 'play' && !br.rev) txt(c, '?', x + cw / 2, y + 170, 30, '#999');
+      }
+      if (P.ph === 'play' && br.until && !br.rev) { txt(c, `고른 친구 ${br.cnt || 0}명 · ${Math.max(0, Math.ceil((br.until - now) / 1000))}초`, 800, 290, 38, '#fff', 'center', INK); }
+      pill(c, `${br.n || 0} / ${br.total || 0}판`, 40, 690, 30, '#fff', '#222', 'left');
+      // 용암 위 다리: 출발 → 결승(${GOAL}칸). 각자 간 칸 위에 서 있음
+      const dist = br.dist || {}, ids = Object.keys(S.players).filter(id => S.players[id].c), mx = Math.max(this.GOAL, ...ids.map(id => dist[id] || 0)), tw = 1440 / (mx + 1), by = 560;
+      for (let k = 0; k <= mx; k++) { const x = 80 + k * tw; rr(c, x + 2, by, tw - 4, 40, 8, k === 0 ? '#9a8070' : k >= this.GOAL ? '#ffd400' : '#c8a27a', INK, 3); if (k % 5 === 0) txt(c, String(k), x + tw / 2, by + 62, 22, '#fff'); }
+      txt(c, '🏁', 80 + this.GOAL * tw + tw / 2, by - 30, 40);
+      const at = {}; ids.forEach(id => { const d = dist[id] || 0; (at[d] = at[d] || []).push(id); });
+      Object.keys(at).forEach(d => { const L = at[d], x = 80 + d * tw + tw / 2, gap = Math.min(42, 220 / L.length); L.forEach((id, m) => drawChar(c, x + (m % 2 ? 8 : -8), by - 26 - m * gap, Math.min(24, tw * 0.45), S.players[id].c, { cache: true, face: g && g.gain[id] === 0 && br.rev ? 'dizzy' : 'smile' })); });
+      if (g) { const top = ids.slice().sort((a, b) => (dist[b] || 0) - (dist[a] || 0)).slice(0, 3).filter(id => dist[id]); if (top.length) txt(c, '🏅 ' + top.map(id => `${nameOf(S.players[id])} ${dist[id]}칸`).join('  ·  '), 800, 850, 30, '#fff', 'center', INK); }
+    }
   }
 };
 
@@ -992,6 +1070,7 @@ Object.assign(RULES, {
   ten: ['"준비!!!" 다음에 "시작!!!"이 나오면 세기 시작', '마음속으로 정해진 초를 세고 폰을 한 번 탭', '1판 10초 → 2판 13초 → 3판 15초', '정해진 초에 가장 가까운 사람이 1등'],
   marble: ['모두의 구슬이 동시에 떨어져요 · 폰으로는 응원만!', '엘리베이터 ▲에 타면 위로 끌려 올라가요', '깔때기에 몰리면 병목 발사대가 슝! 되돌이 파이프에 빠지면 다시 위로', '먼저 결승선을 통과한 순서대로 · 최대 2분'],
   sky: ['질문 5개에 폰으로 내 마음을 적어요', '누가 썼는지는 나오지 않고 답만 별 카드로 떠요', '선생님이 먼저 살펴본 뒤 큰 화면에 보여 줘요', '점수는 없어요 · 솔직하고 따뜻하게!'],
+  bridge: ['다리 블록 중 하나를 폰에서 몰래 골라요 (마감 전엔 바꿀 수 있어요)', '같은 블록을 고른 사람이 적을수록 멀리 가요: 혼자 3칸 · 2명 2칸 · 3명 1칸', '4명 이상 같은 걸 고르면 와르르! 0칸', '남들이 안 고를 블록을 맞히는 눈치 싸움 · 멀리 간 사람이 1등'],
   flag: ['큰 화면의 명령을 보고 폰의 깃발을 눌러요 (누를 때마다 올렸다↔내렸다)', '왼쪽 파랑 = 청기, 오른쪽 하양 = 백기', "'~하지 마'는 그 깃발을 그대로 두기! 바꾸면 틀려요", '시간이 끝날 때 깃발이 명령과 같으면 +10점'],
   btn: ['단추 6개 중 하나를 폰에서 몰래 골라요 (마감 전엔 바꿀 수 있어요)', '마감되면 단추를 하나씩 눌러 봐요… 두근두근', '보통 단추 +10점 · ✨ 황금 단추 +20점', '💥 폭탄 단추를 고른 친구는 펑! 그 판만 0점 (탈락 없음)'],
   diff: ['왼쪽이 원본, 오른쪽이 틀린 그림', '폰에서 확대해 틀린 곳을 터치', '먼저 고친 한 명만 +10점', '아무 데나 막 누르면 잠겨요']

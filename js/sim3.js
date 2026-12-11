@@ -366,6 +366,316 @@
     }
   }
   Boss.F = BF;
+
+  /* ───────── 21. 바위 대왕 감옥 탈출 (바위 계곡) ─────────
+     네모난 감옥 안에서 위쪽 성벽의 바위 대왕 꽝꽝이가 돌을 던진다. 떨어질 자리에 빨간 표시가 먼저(하 2초·중 1.5초·상 1초) 깜빡이고 돌이 쿵!
+     맞으면 하트 -1, 1.2초 비틀, 2초 무적. 하트 0개면 유령이 되어 계속 돌아다니고, 별을 하나 주우면 하트 1개로 되살아난다(탈락 없음).
+     바닥의 ⭐: 보통 1점, 빨간 표시 안에 생긴 위험한 별은 3점. 점수 = 별 점수 − 맞은 횟수.
+     공격: 돌 하나(친구를 노림) · 돌 소나기(중·상) · 굴러오는 큰 돌(한 줄, 중·상) · 초록 안전지대만 살아남기(중·상, 가끔) · 가짜 표시가 한 번 옮겨감(상)
+     상: 감옥 벽이 점점 안쪽으로 좁혀진다 */
+  const RC = { x0: 230, x1: 1370, y0: 250, y1: 862 };
+  class Rock {
+    constructor(pids, opts) {
+      opts = opts || {};
+      this.lv = LV(opts.lv); this.r = rng(opts.seed || Date.now());
+      this.dur = opts.dur || 90; this.left = this.dur; this.t = 0; this.R = 20; this.speed = 235;
+      this.warn = [0, 2.0, 1.5, 1.0][this.lv]; this.iv = [0, 2.3, 1.75, 1.3][this.lv]; this.atkT = 2.5;
+      this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = 0; this.atk = []; this.stars = []; this.starV = 0; this.starT = 0; this.k = 1; this.vx = 800; this.vdir = 1; this.aid = 0;
+      pids.forEach(id => this.add(id));
+    }
+    box() { const k = this.k, cx = (RC.x0 + RC.x1) / 2, cy = (RC.y0 + RC.y1) / 2, hw = (RC.x1 - RC.x0) / 2 * k, hh = (RC.y1 - RC.y0) / 2 * (0.5 + 0.5 * k); return { x0: cx - hw, x1: cx + hw, y0: RC.y1 - hh * 2, y1: RC.y1 }; }
+    rndIn(m) { const b = this.box(); return [b.x0 + m + this.r() * (b.x1 - b.x0 - 2 * m), b.y0 + m + this.r() * (b.y1 - b.y0 - 2 * m)]; }
+    add(id) {
+      if (this.p[id]) return; const [x, y] = this.rndIn(40);
+      this.p[id] = { x, y, hp: 3, ghost: 0, stun: 0, inv: this.ph === 'play' ? 2 : 0, pts: 0, hits: 0, stars: 0 };
+      this.pids.push(id); this.ixV++;
+    }
+    start() { this.ph = 'play'; const n = this.starGoal(); for (let k = 0; k < n; k++) this.spawnStar(); }
+    starGoal() { return Math.min(20, 3 + Math.ceil(this.pids.length / 4)); }
+    spawnStar(x, y, v) { if (x == null) [x, y] = this.rndIn(30); this.stars.push({ x: x | 0, y: y | 0, v: v || 1 }); this.starV++; }
+    // 공격 만들기 — 모든 공격은 '예고(q 0→1)' 뒤에 맞는지 판정한다
+    attack() {
+      const lv = this.lv, R = this.r(), b = this.box(), live = this.pids.filter(id => !this.p[id].ghost);
+      const aim = () => { const tg = live.length ? this.p[live[(this.r() * live.length) | 0]] : null; return tg ? [clamp(tg.x + (this.r() - 0.5) * 70, b.x0 + 30, b.x1 - 30), clamp(tg.y + (this.r() - 0.5) * 50, b.y0 + 30, b.y1 - 30)] : this.rndIn(60); };
+      const base = { id: ++this.aid, t: 0, d: this.warn };
+      let kind = 'one';
+      if (lv >= 2) kind = R < 0.42 ? 'one' : R < 0.67 ? 'rain' : R < 0.87 ? 'roll' : 'safe';
+      if (kind === 'safe' && this.atk.some(a => a.k === 'safe')) kind = 'one';
+      if (kind === 'one') {
+        const n = lv === 1 ? 1 : 1 + Math.floor(this.pids.length / 12);
+        for (let k = 0; k < n; k++) { const [x, y] = aim(), a = Object.assign({}, base, { id: ++this.aid, k: 'one', x: x | 0, y: y | 0, r: 85 }); if (lv === 3 && this.r() < 0.3) { const [fx, fy] = this.rndIn(80); a.fake = [fx | 0, fy | 0]; } this.atk.push(a); }
+      } else if (kind === 'rain') {
+        const n = 4 + Math.floor(this.pids.length / 6) + (lv === 3 ? 3 : 0);
+        for (let k = 0; k < n; k++) { const [x, y] = this.rndIn(40); this.atk.push(Object.assign({}, base, { id: ++this.aid, k: 'one', x: x | 0, y: y | 0, r: 52, small: 1 })); }
+      } else if (kind === 'roll') {
+        const y = b.y0 + 60 + this.r() * (b.y1 - b.y0 - 120), dir = this.r() < 0.5 ? 1 : -1;
+        this.atk.push(Object.assign({}, base, { k: 'roll', y: y | 0, h: 100, dir, rx: dir > 0 ? b.x0 - 60 : b.x1 + 60 }));
+      } else {
+        const zs = []; for (let k = 0; k < 3; k++) { const [x, y] = this.rndIn(120); zs.push([x | 0, y | 0]); }
+        this.atk.push(Object.assign({}, base, { k: 'safe', zs, r: 120, d: this.warn + 1.2 }));
+      }
+      // 위험한 별: 돌 하나 표시 안에 가끔 3점짜리 별
+      const one = this.atk.filter(a => a.k === 'one' && a.t === 0 && !a.small);
+      if (one.length && this.r() < 0.45) { const a = one[0]; this.spawnStar(a.x + (this.r() - 0.5) * 40, a.y + (this.r() - 0.5) * 30, 3); }
+      this.vx = clamp((this.atk.length ? this.atk[this.atk.length - 1].x || 800 : 800), 300, 1300);
+      this.ev.push({ t: 'throw', k: kind });
+    }
+    hit(id, p, why) {
+      if (p.ghost || p.inv > 0) return;
+      p.hp--; p.hits++; p.stun = 1.2; p.inv = 2.2;
+      if (p.hp <= 0) { p.hp = 0; p.ghost = 1; }
+      this.ev.push({ t: 'hit', id, why, x: p.x | 0, y: p.y | 0, ghost: p.ghost });
+    }
+    step(dt, inputs) {
+      if (this.ph !== 'play') return;
+      this.t += dt; this.left -= dt;
+      if (this.lv === 3) this.k = 1 - 0.3 * clamp((this.dur - this.left - 20) / Math.max(1, this.dur - 35), 0, 1);
+      const b = this.box(), R = this.R;
+      for (const id of this.pids) {
+        const p = this.p[id]; if (p.inv > 0) p.inv -= dt;
+        if (p.stun > 0) { p.stun -= dt; }
+        else { const i = inp(inputs[id]), sp = this.speed * (p.ghost ? 1.1 : 1); p.x += i.x * sp * dt; p.y += i.y * sp * dt; }
+        p.x = clamp(p.x, b.x0 + R, b.x1 - R); p.y = clamp(p.y, b.y0 + R, b.y1 - R);
+        for (let k = this.stars.length - 1; k >= 0; k--) {
+          const s = this.stars[k]; if (Math.abs(s.x - p.x) > 32 || Math.abs(s.y - p.y) > 32) continue;
+          this.stars.splice(k, 1); this.starV++; p.pts += s.v; p.stars++;
+          const rev = p.ghost; if (rev) { p.ghost = 0; p.hp = 1; p.inv = 2; }
+          this.ev.push({ t: 'star', id, v: s.v, rev, x: s.x, y: s.y }); break;
+        }
+      }
+      this.atkT -= dt; if (this.atkT <= 0) { this.atkT = this.iv * (0.85 + this.r() * 0.3); this.attack(); }
+      for (let k = this.atk.length - 1; k >= 0; k--) {
+        const a = this.atk[k]; a.t += dt;
+        if (a.fake && a.t >= a.d * 0.5) { a.x = a.fake[0]; a.y = a.fake[1]; a.fake = null; a.moved = 1; }
+        if (a.k === 'one' && a.t >= a.d) {
+          this.atk.splice(k, 1); this.ev.push({ t: 'land', x: a.x, y: a.y, small: a.small || 0 });
+          for (const id of this.pids) { const p = this.p[id]; if (Math.hypot(p.x - a.x, (p.y - a.y) * 1.2) < a.r) this.hit(id, p, 'rock'); }
+        } else if (a.k === 'roll' && a.t >= a.d) {
+          a.rx += a.dir * 1500 * dt;
+          for (const id of this.pids) { const p = this.p[id]; if (Math.abs(p.y - a.y) < a.h / 2 + 10 && Math.abs(p.x - a.rx) < 55) this.hit(id, p, 'roll'); }
+          if (a.rx < b.x0 - 120 || a.rx > b.x1 + 120) this.atk.splice(k, 1);
+        } else if (a.k === 'safe' && a.t >= a.d) {
+          this.atk.splice(k, 1); this.ev.push({ t: 'quake' });
+          for (const id of this.pids) { const p = this.p[id]; if (!a.zs.some(([x, y]) => Math.hypot(p.x - x, (p.y - y) * 1.2) < a.r)) this.hit(id, p, 'quake'); }
+        }
+      }
+      this.starT -= dt; if (this.starT <= 0 && this.stars.length < this.starGoal()) { this.starT = 0.7; this.spawnStar(); }
+      // 대왕은 다음 돌 쪽으로 성벽 위를 걸어 다닌다
+      this.vxNow = (this.vxNow || 800) + clamp(this.vx - (this.vxNow || 800), -400 * dt, 400 * dt);
+      if (this.left <= 1e-6) { this.left = 0; this.ph = 'done'; }
+    }
+    score(p) { return p.pts - p.hits; }
+    ranking() { return rankBy(this.pids.map(id => { const p = this.p[id]; return { id, sc: this.score(p), pts: p.pts, hits: p.hits }; }), o => o.sc * 1000 - o.hits, true); }
+    takeEvents() { const e = this.ev; this.ev = []; return e; }
+    flags(p) { return (p.ghost ? 1 : 0) | (p.stun > 0 ? 2 : 0) | (p.inv > 0 ? 4 : 0); }
+    common() {
+      const b = this.box();
+      return { bx: [b.x0 | 0, b.y0 | 0, b.x1 | 0, b.y1 | 0], vx: (this.vxNow || 800) | 0,
+        at: this.atk.map(a => a.k === 'one' ? ['o', a.x, a.y, a.r, +Math.min(1, a.t / a.d).toFixed(2), a.moved ? 1 : 0] : a.k === 'roll' ? ['r', a.y, a.h, a.dir, +Math.min(1, a.t / a.d).toFixed(2), a.rx | 0] : ['s', a.zs, a.r, +Math.min(1, a.t / a.d).toFixed(2)]),
+        left: Math.max(0, +this.left.toFixed(1)), dur: this.dur, ph: this.ph };
+    }
+    snap() {
+      const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x | 0, q.y | 0, this.flags(q), q.hp, this.score(q)]; }
+      const st = []; for (const s of this.stars) st.push(s.x, s.y, s.v);
+      return Object.assign({ p, st }, this.common());
+    }
+    netSnap() {
+      this.netN = (this.netN || 0) + 1;
+      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), q.hp, clamp(this.score(q) + 10, 0, 35)]; }, 3), iv: this.ixV }, this.common());
+      if (this.sentSt !== this.starV || this.netN % 8 === 0) { this.sentSt = this.starV; o.st = []; for (const s of this.stars) o.st.push(s.x, s.y, s.v); }
+      if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); }
+      return o;
+    }
+  }
+  Rock.C = RC;
+
+  /* ───────── 22. 바람 부는 얼음판 (얼음 호수) ─────────
+     미끄러운 둥근 얼음판. 바람 요정이 2.5초 전에 방향을 알려 주고(화살표) 3초 동안 세게 민다 → 반대쪽으로 조이스틱을 밀어 버틴다.
+     판 밖으로 미끄러지면 풍덩! 3초 뒤 가운데에서 다시(1.5초 무적). 덜 빠진 순, 같으면 판 위에 오래 있던 순.
+     하: 바람이 한쪽에서만 · 중: 네 방향이 번갈아, 판이 조금씩 작아짐 · 상: 여덟 방향 + 회오리(빙글빙글), 판이 더 작아짐 */
+  const WC = { x: 800, y: 540, rx: 600, ry: 300 };
+  class Wind {
+    constructor(pids, opts) {
+      opts = opts || {};
+      this.lv = LV(opts.lv); this.r = rng(opts.seed || Date.now());
+      this.dur = opts.dur || 90; this.left = this.dur; this.t = 0; this.R = 22;
+      this.fric = [0, 1.1, 0.85, 0.7][this.lv]; this.acc = 650; this.vmax = 330; this.F = [0, 270, 330, 390][this.lv]; this.kMin = [0, 1, 0.78, 0.62][this.lv];
+      this.k = 1; this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = 0;
+      this.fixDir = Math.floor(this.r() * 4) * Math.PI / 2;
+      this.w = { ph: 0, t: 0, d: 2.5, dir: 0, swirl: 0 };   // ph 0 잔잔 · 1 예고 · 2 바람
+      pids.forEach(id => this.add(id));
+    }
+    inside(x, y, m) { const dx = (x - WC.x) / (WC.rx * this.k - (m || 0)), dy = (y - WC.y) / (WC.ry * this.k - (m || 0)); return dx * dx + dy * dy <= 1; }
+    spot(f) {
+      let best = null, bd = -1;
+      for (let n = 0; n < 16; n++) {
+        const a = this.r() * 6.283, q = Math.sqrt(this.r()) * f, x = WC.x + Math.cos(a) * WC.rx * this.k * q, y = WC.y + Math.sin(a) * WC.ry * this.k * q;
+        let d = 1e9; for (const id of this.pids) { const o = this.p[id]; if (o.st !== 1) d = Math.min(d, Math.hypot(o.x - x, o.y - y)); }
+        if (d > bd) { bd = d; best = [x, y]; }
+      }
+      return best;
+    }
+    add(id) { if (this.p[id]) return; const [x, y] = this.spot(0.8); this.p[id] = { x, y, vx: 0, vy: 0, st: this.ph === 'play' ? 2 : 0, sh: 1.5, fall: 0, falls: 0, on: 0, face: 0 }; this.pids.push(id); this.ixV++; }
+    start() { this.ph = 'play'; this.w = { ph: 0, t: 0, d: 2.0, dir: 0, swirl: 0 }; }
+    nextWind() {
+      const w = this.w;
+      if (w.ph === 0) {
+        w.ph = 1; w.t = 0; w.d = this.lv === 3 ? 1.8 : 2.5;
+        w.swirl = this.lv === 3 && this.r() < 0.3 ? (this.r() < 0.5 ? 1 : -1) : 0;
+        w.dir = this.lv === 1 ? this.fixDir : this.lv === 2 ? Math.floor(this.r() * 4) * Math.PI / 2 : Math.floor(this.r() * 8) * Math.PI / 4;
+        this.ev.push({ t: 'warn', dir: w.dir, swirl: w.swirl });
+      } else if (w.ph === 1) { w.ph = 2; w.t = 0; w.d = this.lv === 1 ? 3 : 3.5; this.ev.push({ t: 'blow' }); }
+      else { w.ph = 0; w.t = 0; w.d = 1.6 + this.r() * 1.6; }
+    }
+    step(dt, inputs) {
+      if (this.ph !== 'play') return;
+      this.t += dt; this.left -= dt;
+      const el = this.dur - this.left; this.k = 1 - (1 - this.kMin) * clamp((el - 15) / Math.max(1, this.dur - 30), 0, 1);
+      const w = this.w; w.t += dt; if (w.t >= w.d) this.nextWind();
+      const R = this.R, ids = this.pids, f = Math.exp(-this.fric * dt), ramp = w.ph === 2 ? Math.min(1, w.t / 0.4) : 0;
+      for (const id of ids) {
+        const p = this.p[id];
+        if (p.st === 1) { p.fall -= dt; if (p.fall <= 0) { const [x, y] = this.spot(0.35); Object.assign(p, { x, y, vx: 0, vy: 0, st: 2, sh: 1.5 }); this.ev.push({ t: 'back', id }); } continue; }
+        if (p.st === 2) { p.sh -= dt; if (p.sh <= 0) p.st = 0; }
+        p.on += dt;
+        const i = inp(inputs[id]); if (i.x || i.y) { p.vx += i.x * this.acc * dt; p.vy += i.y * this.acc * dt; p.face = Math.atan2(i.y, i.x); }
+        if (ramp > 0) {
+          let fx, fy;
+          if (w.swirl) { const dx = p.x - WC.x, dy = (p.y - WC.y) * 2, m = Math.hypot(dx, dy) || 1; fx = -dy / m * w.swirl + dx / m * 0.35; fy = (dx / m * w.swirl + dy / m * 0.35) * 0.5; }   // 회오리: 돌면서 바깥으로
+          else { fx = Math.cos(w.dir); fy = Math.sin(w.dir); }
+          p.vx += fx * this.F * ramp * dt; p.vy += fy * this.F * ramp * dt;
+        }
+        p.vx *= f; p.vy *= f; const sp = Math.hypot(p.vx, p.vy); if (sp > this.vmax) { p.vx *= this.vmax / sp; p.vy *= this.vmax / sp; }
+        p.x += p.vx * dt; p.y += p.vy * dt;
+      }
+      for (let a = 0; a < ids.length; a++) {
+        const A = this.p[ids[a]]; if (A.st === 1) continue;
+        for (let b = a + 1; b < ids.length; b++) {
+          const B = this.p[ids[b]]; if (B.st === 1) continue;
+          const dx = B.x - A.x, dy = B.y - A.y; if (dx > 2 * R || dx < -2 * R || dy > 2 * R || dy < -2 * R) continue;
+          const d = Math.hypot(dx, dy); if (d >= 2 * R) continue;
+          const nx = d ? dx / d : 1, ny = d ? dy / d : 0, sep = (2 * R - d) / 2; A.x -= nx * sep; A.y -= ny * sep; B.x += nx * sep; B.y += ny * sep;
+          const vr = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny; if (vr < 0) { const j = Math.max(-vr, 40); A.vx -= j * nx; A.vy -= j * ny; B.vx += j * nx; B.vy += j * ny; }
+        }
+      }
+      for (const id of ids) { const p = this.p[id]; if (p.st === 1 || this.inside(p.x, p.y)) continue; p.st = 1; p.fall = 3; p.falls++; this.ev.push({ t: 'fall', id, x: p.x | 0, y: p.y | 0 }); }
+      if (this.left <= 1e-6) { this.left = 0; this.ph = 'done'; }
+    }
+    ranking() { return rankBy(this.pids.map(id => ({ id, falls: this.p[id].falls, on: +this.p[id].on.toFixed(1) })), o => -o.falls * 10000 + o.on, true); }
+    takeEvents() { const e = this.ev; this.ev = []; return e; }
+    dirI(a) { return ((Math.round(a / 6.2832 * 36) % 36) + 36) % 36; }
+    common() { const w = this.w; return { k: +this.k.toFixed(3), w: [w.ph, w.swirl ? (w.swirl > 0 ? 36 : 37) : this.dirI(w.dir), +Math.min(1, w.t / w.d).toFixed(2)], left: Math.max(0, +this.left.toFixed(1)), dur: this.dur, ph: this.ph }; }
+    snap() { const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x | 0, q.y | 0, q.st, q.falls, this.dirI(q.face)]; } return Object.assign({ p }, this.common()); }
+    netSnap() {
+      this.netN = (this.netN || 0) + 1;
+      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, q.st, Math.min(35, q.falls), this.dirI(q.face)]; }, 3), iv: this.ixV }, this.common());
+      if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); }
+      return o;
+    }
+  }
+  Wind.C = WC;
+
+  /* ───────── 24. 굴러오는 바위 탈출 (산길) ─────────
+     옆으로 긴 산길. 뒤에서 큰 바위가 굴러온다(점점 빨라지고, 맨 앞 친구와 너무 멀어지면 더 빨라져서 모두가 한 화면 안에 있게).
+     조이스틱으로 달리고(위아래 길 바꾸기), ⤴ 점프 단추로 통나무·구덩이를 넘는다. 바위에 닿으면 납작! 1.5초 뒤 바위 앞에서 다시 달린다(탈락 없음).
+     구덩이에 빠지면 1.2초 멈췄다가 조금 뒤에서, 떨어지는 돌(중·상, 빨간 표시)·좌우로 굴러다니는 작은 돌(상)·울타리 틈(상).
+     결승선에 들어온 순서, 시간이 다 되면 멀리 간 순. 코스는 seed로 만들어서 폰도 똑같이 그린다(runCourse) */
+  const RN = { y0: 340, y1: 840, R: 20 };
+  function runCourse(seed, lv) {
+    lv = LV(lv); const r = rng((seed | 0) + 77), L = [0, 11000, 12500, 14000][lv], ob = [];
+    let x = 1350;   // 출발 뒤 조금은 장애물 없이 달리기
+    while (x < L - 400) {
+      const q = r(), y0 = RN.y0, y1 = RN.y1, H = y1 - y0;
+      if (q < 0.34) { const full = lv >= 2 && r() < 0.5; const a = full ? y0 : y0 + r() * H * 0.4; ob.push({ k: 'log', x: x | 0, a: a | 0, b: (full ? y1 : a + H * 0.6) | 0 }); }
+      else if (q < 0.62) { const n = lv === 1 ? 1 : 2; for (let m = 0; m < n; m++) ob.push({ k: 'pit', x: (x + m * 40 * r()) | 0, y: (y0 + 70 + r() * (H - 140)) | 0, rx: (60 + r() * 30) | 0, ry: 42 }); }
+      else if (q < 0.8 || lv < 3) { const gy = y0 + 80 + r() * (H - 160); ob.push({ k: 'bush', x: x | 0, y: gy | 0, r: 46 }); }   // 덤불: 못 지나가는 둥근 장애물(돌아가기)
+      else if (lv === 3 && q < 0.9) { const g = y0 + 60 + r() * (H - 200); ob.push({ k: 'fence', x: x | 0, g0: g | 0, g1: (g + 140) | 0 }); }   // 울타리: 틈으로만
+      else ob.push({ k: 'roller', x: x | 0, ph: r() * 6.28, sp: 1.2 + r() * 0.8 });   // 위아래로 구르는 작은 돌
+      x += [0, 430, 370, 320][lv] + r() * 220;
+    }
+    return { L, ob };
+  }
+  class Run {
+    constructor(pids, opts) {
+      opts = opts || {};
+      this.lv = LV(opts.lv); this.seed = opts.seed || Date.now(); this.r = rng(this.seed);
+      this.C = runCourse(this.seed, this.lv); this.dur = opts.dur || 100; this.left = this.dur; this.t = 0; this.la0 = opts.la0 || (() => 0);
+      this.speed = 230; this.bx = 0; this.vb0 = [0, 150, 172, 195][this.lv];
+      this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = 0; this.order = []; this.drops = []; this.dropT = 3;
+      pids.forEach(id => this.add(id));
+    }
+    add(id) {
+      if (this.p[id]) return; const n = this.pids.length;
+      const x = this.ph === 'play' ? this.bx + 340 : 360 + (n % 5) * 34, y = RN.y0 + 40 + ((n * 61) % (RN.y1 - RN.y0 - 80));
+      this.p[id] = { x, y, jz: 0, jt: 0, jcd: 0, stun: 0, inv: 0, fin: 0, ft: 0, hits: 0, la: this.la0(id) | 0 };
+      this.pids.push(id); this.ixV++;
+    }
+    start() { this.ph = 'play'; }
+    rollerY(o) { return RN.y0 + 30 + (RN.y1 - RN.y0 - 60) * (0.5 + 0.5 * Math.sin(this.t * o.sp + o.ph)); }
+    lead() { let m = 0; for (const id of this.pids) { const p = this.p[id]; if (!p.fin && p.x > m) m = p.x; } return m; }
+    squash(id, p) { p.stun = 1.5; p.inv = 2.5; p.hits++; p.x = this.bx + 560; this.ev.push({ t: 'squash', id }); }   // 납작 → 바위 조금 앞에서(바위가 1.5초 동안 다가오는 만큼 더 앞에) 다시
+    step(dt, inputs) {
+      if (this.ph !== 'play') return;
+      this.t += dt; this.left -= dt;
+      const el = this.dur - this.left, R = RN.R, L = this.C.L;
+      const lead = this.lead(), vb = this.vb0 * (1 + Math.min(0.45, el / 120)) + Math.max(0, lead - this.bx - 1250) * 2.5;
+      this.bx += vb * dt; if (this.bx > L - 200) this.bx = L - 200;
+      for (const id of this.pids) {
+        const p = this.p[id], raw = inputs[id] || {};
+        if (p.fin) continue;
+        if (p.jt > 0) { p.jt -= dt; p.jz = Math.sin(Math.min(1, 1 - p.jt / 0.6) * Math.PI); if (p.jt <= 0) { p.jt = 0; p.jz = 0; } }
+        if (p.jcd > 0) p.jcd -= dt;
+        if (raw.a != null && raw.a !== p.la) { p.la = raw.a; if (p.stun <= 0 && p.jt <= 0 && p.jcd <= 0) { p.jt = 0.6; p.jcd = 0.8; this.ev.push({ t: 'jump', id }); } }
+        if (p.stun > 0) { p.stun -= dt; continue; }
+        const i = inp(raw), ox = p.x;
+        p.x += i.x * this.speed * dt; p.y = clamp(p.y + i.y * this.speed * 0.9 * dt, RN.y0 + R, RN.y1 - R);
+        // 장애물
+        for (const o of this.C.ob) {
+          if (o.x < ox - 160 || o.x > p.x + 160) continue;
+          if (o.k === 'log' && p.jt <= 0 && p.y > o.a - R && p.y < o.b + R && ox <= o.x - R && p.x > o.x - R) p.x = o.x - R;   // 통나무: 점프 안 하면 막힘
+          else if (o.k === 'fence' && (p.y < o.g0 + R || p.y > o.g1 - R) && ox <= o.x - R && p.x > o.x - R) p.x = o.x - R;   // 울타리: 틈으로만(점프로 못 넘음)
+          else if (o.k === 'bush') { const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy), m = o.r + R; if (d < m) { const u = d || 1; p.x = o.x + dx / u * m; p.y = clamp(o.y + dy / u * m, RN.y0 + R, RN.y1 - R); } }
+          else if (o.k === 'pit' && p.jt <= 0 && ((p.x - o.x) / o.rx) ** 2 + ((p.y - o.y) / o.ry) ** 2 < 0.7) { p.stun = 1.2; p.x = Math.max(this.bx + 260, o.x - o.rx - 120); this.ev.push({ t: 'pit', id, x: o.x, y: o.y }); break; }
+          else if (o.k === 'roller' && p.jt <= 0 && Math.abs(p.x - o.x) < 34 && Math.abs(p.y - this.rollerY(o)) < 40) { p.stun = 1.0; p.x -= 60; this.ev.push({ t: 'bonk', id, x: o.x | 0, y: this.rollerY(o) | 0 }); break; }
+        }
+        if (p.inv > 0) p.inv -= dt;
+        if (p.x < this.bx + 150 + R && p.stun <= 0 && !(p.inv > 0)) this.squash(id, p);
+        if (p.x < this.bx + 150 + R) p.x = this.bx + 150 + R;   // 무적일 때도 바위 속으로는 못 들어감
+        if (p.x >= L) { p.x = L + 40 + (this.order.length % 6) * 30; p.fin = 1; p.ft = el; this.order.push(id); this.ev.push({ t: 'finish', id, rank: this.order.length }); }
+      }
+      // 떨어지는 돌(중·상): 맨 앞 친구들 근처에 빨간 표시 → 1.3초 뒤 쿵
+      if (this.lv >= 2) {
+        this.dropT -= dt; if (this.dropT <= 0) { this.dropT = this.lv === 3 ? 2.2 : 3.2; const x = clamp(lead - 80 - this.r() * 500, this.bx + 400, L - 300), y = RN.y0 + 60 + this.r() * (RN.y1 - RN.y0 - 120); if (x > this.bx + 300) this.drops.push({ x: x | 0, y: y | 0, r: 70, t: 0, d: 1.3 }); }
+        for (let k = this.drops.length - 1; k >= 0; k--) { const d = this.drops[k]; d.t += dt; if (d.t >= d.d) { this.drops.splice(k, 1); this.ev.push({ t: 'drop', x: d.x, y: d.y }); for (const id of this.pids) { const p = this.p[id]; if (!p.fin && p.stun <= 0 && p.jt <= 0 && Math.hypot(p.x - d.x, (p.y - d.y) * 1.2) < d.r) { p.stun = 1.3; this.ev.push({ t: 'bonk', id, x: d.x, y: d.y }); } } } }
+      }
+      if (this.order.length === this.pids.length && this.pids.length) { this.ph = 'done'; }
+      if (this.left <= 1e-6) { this.left = 0; this.ph = 'done'; }
+    }
+    cam() { return Math.max(0, Math.min(this.C.L + 300 - 1600, this.bx - 150)); }
+    ranking() { const fin = {}; this.order.forEach((id, k) => (fin[id] = k)); return rankBy(this.pids.map(id => { const p = this.p[id]; return { id, fin: p.fin, ft: p.ft, x: Math.min(p.x, this.C.L) | 0, k: p.fin ? fin[id] : 0 }; }), o => o.fin ? 1e7 - o.k : o.x, true); }
+    takeEvents() { const e = this.ev; this.ev = []; return e; }
+    flags(p) { return (p.jt > 0 ? 1 : 0) | (p.stun > 0 ? 2 : 0) | (p.fin ? 4 : 0); }
+    common() { return { cs: [this.seed, this.lv], bx: this.bx | 0, cx: this.cam() | 0, tt: +this.t.toFixed(2), dr: this.drops.map(d => [d.x, d.y, d.r, +(d.t / d.d).toFixed(2)]), nf: this.order.length, left: Math.max(0, +this.left.toFixed(1)), dur: this.dur, ph: this.ph }; }
+    snap() { const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x | 0, q.y | 0, this.flags(q), Math.round(q.jz * 9)]; } return Object.assign({ p }, this.common()); }
+    netSnap() {   // x는 화면 왼쪽(카메라)에서 잰 값으로 보낸다(길이 1만 px이 넘어도 글자 2개로)
+      this.netN = (this.netN || 0) + 1; const cx = this.cam();
+      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x - cx + 300, q.y, this.flags(q), Math.round(q.jz * 9)]; }, 2), iv: this.ixV }, this.common());
+      if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); }
+      return o;
+    }
+  }
+  Run.N = RN;
+  function unpackRun(v, prev) {
+    const st = unpackIx(v, prev, 2); if (!st || typeof st !== 'object' || typeof v.pp !== 'string') return st;
+    for (const id in st.p) st.p[id][0] += (v.cx | 0) - 300;
+    return st;
+  }
+  function unpackRock(v, prev) {
+    const st = unpackIx(v, prev, 3); if (!st || typeof st !== 'object' || typeof v.pp !== 'string') return st;
+    for (const id in st.p) st.p[id][4] -= 10;   // 점수는 +10 해서 보냄(음수 대비)
+    if (!v.st) st.st = (prev && prev.st) || [];
+    return st;
+  }
   function unpackBoss(v, prev) {
     const st = unpackIx(v, prev, 2); if (!st || typeof st !== 'object' || typeof v.pp !== 'string') return st;
     if (typeof v.ob === 'string') { const ob = []; for (let i = 0; i + 4 <= v.ob.length; i += 4) ob.push(parseInt(v.ob.substr(i, 2), 36) * 2, parseInt(v.ob.substr(i + 2, 2), 36) * 2); st.ob = ob; }
@@ -419,5 +729,5 @@
     return { type, order: safe.concat(tail) };
   }
 
-  return { Bomb, unpackBomb, Bumper, unpackBumper: (v, prev) => unpackIx(v, prev, 3), Boss, unpackBoss, flagCmd, flagJudge, btnRound, unpackIx, packPos, unpackPos };
+  return { Bomb, unpackBomb, Bumper, unpackBumper: (v, prev) => unpackIx(v, prev, 3), Boss, unpackBoss, Rock, unpackRock, Wind, unpackWind: (v, prev) => unpackIx(v, prev, 3), Run, unpackRun, runCourse, flagCmd, flagJudge, btnRound, unpackIx, packPos, unpackPos };
 });

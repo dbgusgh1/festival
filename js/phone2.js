@@ -56,9 +56,9 @@ function renderAsk(root, a, env) {
     const sel = env.sel[a.key], locked = a.closed || (sel != null && !a.change);
     const n = a.type === 'grid' ? a.cols * a.rows : a.opts.length;
     const btns = Array.from({ length: n }, (_, k) => el('button', {
-      class: 'ach' + (sel === k ? ' on' : ''), style: a.type === 'grid' ? '' : `background:${OPTC[k % 4]}`, disabled: locked || null,
+      class: 'ach' + (sel === k ? ' on' : ''), style: a.type === 'grid' ? '' : `background:${(a.colors && a.colors[k]) || OPTC[k % 4]}`, disabled: locked || null,   // v4.2 a.colors·a.syms: 선택지마다 색·기호(겹치면 사라지는 다리)
       onclick: () => { env.sel[a.key] = k; env.send({ k: 'ans', v: k }); renderAsk(root, a, env); }
-    }, a.type === 'grid' ? [el('b', { text: String(k + 1) })] : [el('b', { text: SYM[k % 4] }), el('span', { text: a.opts[k] })]));
+    }, a.type === 'grid' ? [el('b', { text: String(k + 1) })] : [el('b', { text: (a.syms && a.syms[k]) || SYM[k % 4] }), el('span', { text: a.opts[k] })]));
     const box = el('div', { class: a.type === 'grid' ? 'agrid' : 'achoice' + (n > 2 ? ' four' : ''), style: a.type === 'grid' ? `grid-template-columns:repeat(${a.cols},1fr)` : '' }, btns);
     root.replaceChildren(el('div', { class: 'alab', text: a.label }), box,
       el('div', { class: 'hint', text: a.closed ? '마감됐어요' : sel != null ? (a.change ? '마감 전에는 바꿀 수 있어요' : '골랐어요') : '' }));

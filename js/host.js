@@ -185,7 +185,7 @@ async function startHost(code) {
     setPub({ scene: 'fly', gid, from: prevPlace, ph: null, q: null, res: null, ans: null, paused: false, practice: !!o.practice, lv: LVOF(o) });
     timer = setTimeout(() => setup(gid), 3400);
   }
-  const GKEYS = ['mole', 'beat', 'tq', 'tres', 'tqz', 'dist', 'ans', 'mem', 'memq', 'memans', 'zm', 'ten', 'sq', 'sres', 'mb', 'df', 'ask', 'can', 'canLabel', 'until', 'q', 'res', 'cnt', 'ex', 'fg', 'bb', 'sk'];
+  const GKEYS = ['mole', 'beat', 'tq', 'tres', 'tqz', 'dist', 'ans', 'mem', 'memq', 'memans', 'zm', 'ten', 'sq', 'sres', 'mb', 'df', 'ask', 'can', 'canLabel', 'until', 'q', 'res', 'cnt', 'ex', 'fg', 'bb', 'sk', 'br'];
   function clearG() { gtimers.forEach(clearTimeout); gtimers = []; G = null; Gs = null; S.launchT = null; if (S.priv && Object.keys(S.priv).length) ctx.priv({}); }
   function setup(gid) {
     if (GAMEDEF[gid]) {
