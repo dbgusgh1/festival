@@ -163,11 +163,11 @@ const JOYDEF = {};
 
 /* ═════ 17 범퍼카 밀어내기 (놀이공원) ═════ */
 (function () {
-  const C = Sim3.Bumper.C;
-  let back = null, floor = null;
-  function bumpBack() {
+  const C = Sim3.Bumper.C, BW = Sim3.Bumper.W, WW = Math.round(1600 * BW), WH = Math.round(900 * BW);
+  let back = null, comp = null, compK = -1;
+  function bumpBack() {   // 1600×900로 그린 배경을 1.3배 세계 크기로
     if (back) return back;
-    const cv = document.createElement('canvas'); cv.width = 1600; cv.height = 900; const c = cv.getContext('2d'), r = Sim.rng(11);
+    const cv = document.createElement('canvas'); cv.width = WW; cv.height = WH; const c = cv.getContext('2d'), r = Sim.rng(11); c.scale(BW, BW);
     const wg = c.createLinearGradient(0, 140, 0, 900); wg.addColorStop(0, '#5cc8f2'); wg.addColorStop(1, '#1f8fd1'); c.fillStyle = wg; c.fillRect(0, 0, 1600, 900);
     c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 4; for (let k = 0; k < 60; k++) { const x = r() * 1600, y = 160 + r() * 740; c.beginPath(); c.arc(x, y, 18 + r() * 16, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); }
     const sg = c.createLinearGradient(0, 0, 0, 150); sg.addColorStop(0, '#8fd3ff'); sg.addColorStop(1, '#d7f1ff'); c.fillStyle = sg; c.fillRect(0, 0, 1600, 150);
@@ -180,21 +180,23 @@ const JOYDEF = {};
     c.fillStyle = INK; c.fillRect(0, 140, 1600, 6);
     return (back = cv);
   }
-  function floorCv() {
-    if (floor) return floor;
-    const cv = document.createElement('canvas'); cv.width = 1600; cv.height = 900; const c = cv.getContext('2d');
-    for (let y = 0; y < 900; y += 56) for (let x = 0; x < 1600; x += 56) { c.fillStyle = ((x + y) / 56) % 2 ? '#ffe7a3' : '#ffd36b'; c.fillRect(x, y, 56, 56); }
-    c.globalAlpha = 0.18; txt(c, '★', C.x, C.y, 300, '#ff5a5f'); c.globalAlpha = 1;
-    return (floor = cv);
+  // v4.3 랙 줄이기: 배경 + 판(바닥 무늬·테두리)을 한 장으로 미리 그려 두고, 판 크기(k)가 0.005 넘게 바뀔 때만 다시 그린다
+  function compCv(k) {
+    const kk = Math.round(k * 200) / 200; if (comp && kk === compK) return comp;
+    if (!comp) { comp = document.createElement('canvas'); comp.width = WW; comp.height = WH; }
+    const c = comp.getContext('2d'); c.drawImage(bumpBack(), 0, 0); stage(c, kk); compK = kk; return comp;
+  }
+  let tile = null;
+  function floorPat(c) {
+    if (!tile) { tile = document.createElement('canvas'); tile.width = tile.height = 112; const t = tile.getContext('2d'); for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { t.fillStyle = (x + y) % 2 ? '#ffe7a3' : '#ffd36b'; t.fillRect(x * 56, y * 56, 56, 56); } }
+    return c.createPattern(tile, 'repeat');
   }
   function stage(c, k) {
     const rx = C.rx * k, ry = C.ry * k;
     if (k < 0.995) { c.setLineDash([14, 14]); c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 4; c.beginPath(); c.ellipse(C.x, C.y, C.rx, C.ry, 0, 0, 7); c.stroke(); c.setLineDash([]); }
     c.fillStyle = 'rgba(0,40,80,.25)'; c.beginPath(); c.ellipse(C.x, C.y + 16, rx + 6, ry + 6, 0, 0, 7); c.fill();
-    c.save(); c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.clip();
-    if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(1600, Math.ceil(VIEWBOX.x1)), y1 = Math.min(900, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(floorCv(), x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
-    else c.drawImage(floorCv(), 0, 0);
-    c.restore();
+    c.fillStyle = floorPat(c); c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.fill();
+    c.globalAlpha = 0.18; txt(c, '★', C.x, C.y, 300 * k, '#ff5a5f'); c.globalAlpha = 1;
     c.lineWidth = 16; c.strokeStyle = '#fff'; c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.stroke();
     c.setLineDash([36, 36]); c.strokeStyle = '#ff5a5f'; c.stroke(); c.setLineDash([]);
     c.lineWidth = 4; c.strokeStyle = INK; c.beginPath(); c.ellipse(C.x, C.y, rx + 9, ry + 9, 0, 0, 7); c.stroke();
@@ -214,10 +216,9 @@ const JOYDEF = {};
   }
   function world(c, S, tv) {
     const st = S.st || {}, t = S.t, ps = st.p || {}, k = st.k || 1;
-    const Wb = bumpBack();
-    if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(1600, Math.ceil(VIEWBOX.x1)), y1 = Math.min(900, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(Wb, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
+    const Wb = compCv(k);
+    if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(WW, Math.ceil(VIEWBOX.x1)), y1 = Math.min(WH, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(Wb, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
     else c.drawImage(Wb, 0, 0);
-    stage(c, k);
     const ids = Object.keys(ps).filter(id => S.players[id]).sort((a, b) => ps[a][1] - ps[b][1]);
     for (const id of ids) {
       const a = ps[id], pl = S.players[id], d = lerpTo(S.disp, id, a[0], a[1]), me = id === S.me, f = a[2], dir = a[5] != null ? a[5] / 36 * 6.2832 : 0;
@@ -268,13 +269,14 @@ const JOYDEF = {};
       return b.dir;
     },
     fx(e, H) {
+      if (e.x != null) e = Object.assign({}, e, { x: e.x / BW, y: e.y / BW });   // 세계 → 교실 화면 좌표
       if (e.t === 'ko') { H.toast(e.id, `⭐ 밀어내기 성공! ${H.name(e.v)} 풍덩!`); H.toast(e.v, `💦 풍덩! ${H.name(e.id)}에게 밀렸어요 · 2초 뒤 다시`); H.stat(e.id, 'ko'); H.stat(e.v, 'splash'); H.FX.pop(e.x, e.y - 40, '풍덩!', '#1f6fa3', 40); H.FX.burst(e.x, e.y, 16, ['#e6f7ff', '#8fd3ff', '#fff']); H.beep(520, 0.08); setTimeout(() => H.beep(880, 0.12), 90); }
       else if (e.t === 'fall') { H.toast(e.id, '💦 풍덩! 판 밖으로 나갔어요 · 2초 뒤 다시'); H.stat(e.id, 'splash'); H.FX.pop(e.x, e.y - 40, '풍덩!', '#1f6fa3', 34); H.FX.burst(e.x, e.y, 12, ['#e6f7ff', '#8fd3ff']); H.beep(300, 0.1); }
       else if (e.t === 'bump') { const now = performance.now(); if (now - (this.bt || 0) > 120) { this.bt = now; H.beep(180 + e.s * 60, 0.05, 'square'); } if (e.s >= 2) H.FX.ring(e.x, e.y, '#fff', 36); }
       else if (e.t === 'dash') { const now = performance.now(); if (now - (this.dt || 0) > 150) { this.dt = now; H.sweep(500, 1100, 0.12, 'triangle'); } }
     },
     result(sim) { return { type: 'solo', title: '밀어낸 별 ⭐ (같으면 덜 빠진 순)', unit: '', rows: sim.ranking().map(o => ({ id: o.id, rank: o.rank, v: `⭐${o.star} · 풍덩 ${o.falls}번` })) }; },
-    draw(c, S) { world(c, S, true); hud(c, S); },
+    draw(c, S) { c.save(); c.scale(1 / BW, 1 / BW); world(c, S, true); c.restore(); hud(c, S); },   // 세계가 1.3배라 교실 화면에는 줄여서
     phone(c, S) { world(c, S, false); },
     miniRatio: C.ry / C.rx,
     mini(c, S, b, dpr, t) {
@@ -368,9 +370,11 @@ const JOYDEF = {};
     for (const id of ids) {
       const a = ps[id], pl = S.players[id], d = lerpTo(S.disp, id, a[0], a[1]), me = id === S.me;
       if (!inView(d.x, d.y)) continue;
-      const stun = a[2] & 2, orb = a[2] & 1, m = motion(d, 1.4);
+      const stun = a[2] & 2, orb = a[2] & 1, out = a[2] & 4, m = motion(d, 1.4);
+      if (out) { drawChar(c, d.x, d.y - 6, 20, pl.c, { ghost: true, alpha: 0.35, face: 'dizzy', cache: true, name: nameOf(pl), nameSize: 15 }); txt(c, '☁', d.x, d.y - 36, 24); if (me) txt(c, '▼', d.x, d.y - 58, 24, '#e63946', 'center', '#fff'); continue; }   // 탈락: 흐릿한 유령으로 쉬는 중
       if (me && !tv) { c.strokeStyle = '#fff'; c.lineWidth = 6; c.beginPath(); c.ellipse(d.x, d.y + 21, 30, 10, 0, 0, 7); c.stroke(); }
-      drawChar(c, d.x, d.y, 22, pl.c, stun ? { face: 'dizzy', cache: true, name: nameOf(pl), nameSize: 17 } : Object.assign(m, { face: orb ? 'laugh' : 'smile', cheer: !!orb, cache: true, name: nameOf(pl), nameSize: 17 }));
+      if (a[4] != null && a[4] < 3) txt(c, '❤'.repeat(a[4]), d.x, d.y + 44, 15, '#e63946');
+      drawChar(c, d.x, d.y, 22, pl.c, stun ? { face: 'dizzy', cache: true, name: nameOf(pl), nameSize: 17 } : Object.assign(m, { face: orb ? 'laugh' : 'smile', cheer: !!orb, cache: true, name: nameOf(pl), nameSize: 17, alpha: a[2] & 8 && Math.sin(t * 20) > 0 ? 0.45 : undefined }));
       if (stun) txt(c, '⚡', d.x + 20, d.y - 30, 26);
       if (orb) sun(c, d.x, d.y - 50, 12, t);
       if (me) txt(c, '▼', d.x, d.y - (orb ? 80 : 54), 26, '#e63946', 'center', '#fff');
@@ -384,7 +388,7 @@ const JOYDEF = {};
     rr(c, 432, 30, Math.max(0, 736 * hp / mx), 40, 20, hp / mx < 0.3 ? '#e63946' : '#8a3ffc');
     txt(c, st.win ? '🎉 먹구름 대왕을 물리쳤다!' : `먹구름 대왕  ${hp} / ${mx}`, 800, 51, 32, hp / mx > 0.45 ? '#fff' : '#222', 'center', hp / mx > 0.45 ? 'rgba(0,0,0,.35)' : '#fff');
     if (P.ph === 'intro') pill(c, '반 전체 협동! ☀ 구슬을 주워 대왕 바로 아래에서 던져요', 800, 120, 30, '#fff', '#222');
-    else pill(c, `반 전체 협동 · ☀ 명중 ${mx - hp}번`, 40, 120, 28, '#fff7c2', '#222', 'left');
+    else pill(c, `반 전체 협동 · ☀ 명중 ${mx - hp}번` + (st.no ? ` · ☁ 쉬는 친구 ${st.no}명` : ''), 40, 120, 28, '#fff7c2', '#222', 'left');
     timer(c, 1490, 76, st.ph === 'play' ? st.left : null, st.dur || 120);
   }
   JOYDEF.boss = {
@@ -392,7 +396,7 @@ const JOYDEF = {};
     make: (ids, o) => new Sim3.Boss(ids, { seed: o.seed, lv: o.lv, dur: o.practice ? 40 : (o.opts.dur || 120), la0: o.la0 }),
     unpack: (v, prev) => Sim3.unpackBoss(v, prev),
     bot(sim, id, dt, b) {
-      const p = sim.p[id]; if (!p || p.stun > 0) return { x: 0, y: 0 };
+      const p = sim.p[id]; if (!p || p.stun > 0 || p.out) return { x: 0, y: 0 };
       b.th = (b.th || 0) - dt; if (b.th > 0 && b.dir) return Object.assign({}, b.dir, { a: 0 });
       b.th = 0.15 + Math.random() * 0.25;
       let tx = 0, ty = 0, a = 0;
@@ -409,7 +413,8 @@ const JOYDEF = {};
       else if (e.t === 'throw') H.sweep(600, 1400, 0.15, 'triangle');
       else if (e.t === 'hit') { H.stat(e.id, 'bhit'); H.toast(e.id, '🎯 명중! 대왕이 아파해요'); H.FX.pop(e.x, F.bossY - 20, ['아야!', '으악!', '앗 뜨거!', '+1'][(Math.random() * 4) | 0], '#e63946', 40); H.FX.burst(e.x, F.bossY + 60, 14, ['#ffd400', '#fff3a0', '#fff']); H.beep(880, 0.06); }
       else if (e.t === 'miss') H.toast(e.id, '아깝다! 대왕 바로 아래에서 던져요');
-      else if (e.t === 'zap') { H.stat(e.id, 'zap'); H.toast(e.id, e.why === 'rain' ? '☔ 비를 맞아 찌릿! 잠깐 못 움직여요' : '⚡ 번개에 찌릿! 잠깐 못 움직여요'); }
+      else if (e.t === 'zap') { H.stat(e.id, 'zap'); const w = e.why === 'rain' ? '☔ 비를 맞아 찌릿!' : '⚡ 번개에 찌릿!'; H.toast(e.id, e.out ? w + ' 목숨을 다 썼어요 · 구름 위에서 친구들을 응원해요' : `${w} 남은 목숨 ❤×${e.lives}`); if (e.out) { H.stat(e.id, 'bout'); H.FX.pop(e.x, e.y - 40, '☁ 쉬러 가요', '#59608f', 30); } }
+      else if (e.t === 'allout') H.FX.pop(800, 450, '모두 쉬러 갔어요…', '#59608f', 70);
       else if (e.t === 'warn') H.beep(330, 0.12, 'square');
       else if (e.t === 'bolt') { const S = H.S; (S.bolts = S.bolts || []).push({ x: e.x, y: e.y, bx: (S.st && S.st.bx) || 800, t: S.t }); H.FX.shake(4); H.sweep(1800, 120, 0.3, 'sawtooth'); }
       else if (e.t === 'rain') { H.beep(500, 0.1, 'triangle'); setTimeout(() => H.beep(400, 0.1, 'triangle'), 120); }
@@ -419,18 +424,19 @@ const JOYDEF = {};
       const top = sim.ranking().filter(o => o.hits > 0).slice(0, 3), nm = id => (ctx ? ctx.name(id) : id);
       const pct = Math.max(1, Math.round(sim.hp / sim.hpMax * 100));
       return { type: 'class', title: '반 전체 vs 먹구름 대왕', big: sim.win ? '🎉 반 전체 승리!' : `대왕 체력 ${pct}% 남음`,
-        lines: [(sim.win ? '' : '아쉬워요! ') + `우리 반이 햇살을 ${sim.hitsTotal}번 맞혔어요` + (sim.win ? ` · ${Math.round(sim.dur - sim.left)}초 만에!` : ''), top.length ? '많이 맞힌 친구: ' + top.map(o => `${nm(o.id)} ${o.hits}번`).join(' · ') : '다음엔 대왕 바로 아래에서 던져 봐요!'] };
+        lines: [(sim.win ? '' : sim.pids.length && sim.pids.every(id => sim.p[id].out) ? '모두 목숨을 다 썼어요! ' : '아쉬워요! ') + `우리 반이 햇살을 ${sim.hitsTotal}번 맞혔어요` + (sim.win ? ` · ${Math.round(sim.dur - sim.left)}초 만에!` : ''), top.length ? '많이 맞힌 친구: ' + top.map(o => `${nm(o.id)} ${o.hits}번`).join(' · ') : '다음엔 대왕 바로 아래에서 던져 봐요!'] };
     },
     draw(c, S) { world(c, S, true); hud(c, S); },
     phone(c, S) { world(c, S, false); },
-    act(P, st, uid) { const m = st.p && st.p[uid]; if (!m) return null; return m[2] & 1 ? { label: '☀\n던지기', ready: true } : { label: '☀ 줍기\n먼저', ready: false }; },
+    act(P, st, uid) { const m = st.p && st.p[uid]; if (!m) return null; if (m[2] & 4) return { label: '☁\n응원', ready: false }; return m[2] & 1 ? { label: '☀\n던지기', ready: true } : { label: '☀ 줍기\n먼저', ready: false }; },
     status(P, st, uid) {
       const m = st.p && st.p[uid];
       if (!m) return [st.wait ? '불러오는 중…' : '곧 들어가요', '', ''];
-      if (P.ph !== 'play') return ['', '흰 동그라미가 나예요 · 반 전체가 한 팀!', ''];
-      if (m[2] & 2) return ['⚡ 찌릿!', '잠깐 못 움직여요 · 빨간 동그라미를 피해요', 'warn'];
+      if (P.ph !== 'play') return ['', '흰 동그라미가 나예요 · 반 전체가 한 팀! · 목숨 ❤❤❤', ''];
+      if (m[2] & 4) return ['☁ 목숨을 다 썼어요', '구름 위에서 친구들을 응원해요 · 반 전체가 이기면 나도 승리!', 'blue'];
+      if (m[2] & 2) return ['⚡ 찌릿!', `잠깐 못 움직여요 · 남은 목숨 ${'❤'.repeat(m[4] || 0)}`, 'warn'];
       if (m[2] & 1) return ['☀ 구슬을 들었어요!', '대왕 바로 아래로 가서 오른쪽 아래 ☀ 던지기', 'green'];
-      return ['', `☀ 구슬에 닿으면 주워요 · 대왕 ${st.hp}/${st.hpMax} · 내가 맞힌 ${m[3]} · ${Math.ceil(st.left || 0)}초`, ''];
+      return ['', `${'❤'.repeat(m[4] || 0)} · ☀ 구슬에 닿으면 주워요 · 대왕 ${st.hp}/${st.hpMax} · 내가 맞힌 ${m[3]} · ${Math.ceil(st.left || 0)}초`, ''];
     },
     letter(st) { const L = []; if (st.bhit) L.push(`먹구름 대왕에게 햇살을 ${st.bhit}번 맞힌 용감한 너,`); if (st.zap) L.push(`번개를 ${st.zap}번 맞아도 다시 일어난 너,`); return L; }
   };
@@ -589,6 +595,16 @@ const JOYDEF = {};
     c.moveTo(-L / 2, -26); c.lineTo(L / 2 - 80, -26); c.lineTo(L / 2 - 80, -70); c.lineTo(L / 2, 0); c.lineTo(L / 2 - 80, 70); c.lineTo(L / 2 - 80, 26); c.lineTo(-L / 2, 26); c.closePath();
     c.fillStyle = '#2a7fd4'; c.fill(); c.lineWidth = 8; c.strokeStyle = '#fff'; c.stroke(); c.restore();
   }
+  let comp = null, compK = -1;
+  function compCv(k) {
+    const kk = Math.round(k * 200) / 200; if (comp && kk === compK) return comp;
+    if (!comp) { comp = document.createElement('canvas'); comp.width = 1600; comp.height = 900; }
+    const c = comp.getContext('2d'), rx = C.rx * kk, ry = C.ry * kk; c.drawImage(windBack(), 0, 0);
+    c.fillStyle = 'rgba(0,20,40,.35)'; c.beginPath(); c.ellipse(C.x, C.y + 18, rx + 8, ry + 8, 0, 0, 7); c.fill();
+    c.save(); c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.clip(); c.drawImage(iceCv(), 0, 0); c.restore();
+    c.lineWidth = 8; c.strokeStyle = '#7fb8e0'; c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.stroke(); c.lineWidth = 3; c.strokeStyle = INK; c.beginPath(); c.ellipse(C.x, C.y, rx + 5, ry + 5, 0, 0, 7); c.stroke();
+    compK = kk; return comp;
+  }
   // 바람 요정: 바람이 오는 쪽에 떠 있는 구름. 예고 때 볼이 빵빵, 바람 때 후~
   function fairy(c, x, y, s, mode, t, ang) {
     c.save(); c.translate(x, y + Math.sin(t * 2) * 5);
@@ -603,24 +619,23 @@ const JOYDEF = {};
   }
   function world(c, S, tv) {
     const st = S.st || {}, t = S.t, ps = st.p || {}, k = st.k || 1, w = st.w || [0, 0, 0];
-    const Wb = windBack();
+    const Wb = compCv(k);   // v4.3 랙 줄이기: 호수 + 얼음판을 한 장으로(판 크기가 바뀔 때만 다시)
     if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(1600, Math.ceil(VIEWBOX.x1)), y1 = Math.min(900, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(Wb, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
     else c.drawImage(Wb, 0, 0);
     const rx = C.rx * k, ry = C.ry * k;
-    c.fillStyle = 'rgba(0,20,40,.35)'; c.beginPath(); c.ellipse(C.x, C.y + 18, rx + 8, ry + 8, 0, 0, 7); c.fill();
-    c.save(); c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.clip(); c.drawImage(iceCv(), 0, 0); c.restore();
-    c.lineWidth = 8; c.strokeStyle = '#7fb8e0'; c.beginPath(); c.ellipse(C.x, C.y, rx, ry, 0, 0, 7); c.stroke(); c.lineWidth = 3; c.strokeStyle = INK; c.beginPath(); c.ellipse(C.x, C.y, rx + 5, ry + 5, 0, 0, 7); c.stroke();
     // 바람: 방향(눈송이 흐름)과 요정
     const swirl = w[1] >= 36, ang = swirl ? 0 : w[1] / 36 * 6.2832, blowing = w[0] === 2;
-    const n = blowing ? 90 : 30;
+    const n = blowing ? 70 : 24;   // 눈송이·바람 줄은 한 번에 모아서 그린다(선 하나씩 그리던 것을 한 번으로 → 랙 줄임)
+    c.beginPath();
     for (let q = 0; q < n; q++) {
       let x, y;
       if (swirl && blowing) { const a = t * (w[1] === 36 ? 2 : -2) + q * 0.7, rr2 = 120 + (q * 37) % 480; x = C.x + Math.cos(a) * rr2; y = C.y + Math.sin(a) * rr2 * 0.5; }
       else { const sp = blowing ? 900 : 60, d = (q * 173 + t * sp) % 2200 - 300, o = (q * 97) % 1100 - 100; x = 800 + Math.cos(ang) * (d - 800) - Math.sin(ang) * (o - 450); y = 450 + Math.sin(ang) * (d - 800) + Math.cos(ang) * (o - 450); }
       if (!inView(x, y)) continue;
-      if (blowing) { c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x - Math.cos(ang) * 40, y - Math.sin(ang) * 40); c.stroke(); }
-      else { c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill(); }
+      if (blowing) { c.moveTo(x, y); c.lineTo(x - Math.cos(ang) * 40, y - Math.sin(ang) * 40); }
+      else { c.moveTo(x + 3, y); c.arc(x, y, 3, 0, 7); }
     }
+    if (blowing) { c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 3; c.stroke(); } else { c.fillStyle = 'rgba(255,255,255,.8)'; c.fill(); }
     if (w[0] >= 1) {
       if (swirl) { fairy(c, C.x, C.y - ry - 40, 60, w[0], t, 0);  }
       else {
@@ -737,10 +752,12 @@ const JOYDEF = {};
     for (const id of ids) {
       const a = ps[id], pl = S.players[id], d = lerpTo(S.disp, id, a[0], a[1]), me = id === S.me, f = a[2], jz = (a[3] || 0) / 9 * 70;
       if (d.x < x0 - 60 || d.x > x1 + 60) continue;
+      if (f & 8) continue;   // 탈락한 친구는 길 위에 그리지 않는다
       c.fillStyle = 'rgba(0,0,0,.22)'; c.beginPath(); c.ellipse(d.x, d.y + 20, 22 - jz * 0.1, 7, 0, 0, 7); c.fill();
       if (me && !tv) { c.strokeStyle = '#fff'; c.lineWidth = 6; c.beginPath(); c.ellipse(d.x, d.y + 21, 30, 10, 0, 0, 7); c.stroke(); }
       const m = motion(d, 1.6); drawChar(c, d.x, d.y - jz, 22, pl.c, f & 2 ? { face: 'dizzy', cache: true } : Object.assign(m, { face: f & 4 ? 'laugh' : jz > 5 ? 'shock' : 'smile', cheer: !!(f & 4), cache: true }));
       if (f & 2) txt(c, '💫', d.x + 18, d.y - 34 - jz, 24);
+      if (f & 16) txt(c, '❤', d.x - 26, d.y - 30 - jz, 18, '#e63946');   // 목숨 하나 남음
       txt(c, nameOf(pl), d.x, d.y + 36, 15, '#3a2416', 'center', '#fff');
       if (me) txt(c, '▼', d.x, d.y - 54 - jz, 26, '#e63946', 'center', '#fff');
     }
@@ -751,10 +768,10 @@ const JOYDEF = {};
     if (C) {
       rr(c, 300, 30, 1000, 36, 18, '#fff', INK, 5); const k = 960 / C.L;
       rr(c, 320, 40, Math.max(0, st.bx * k), 16, 8, '#c9b8a6'); txt(c, '🪨', 320 + st.bx * k, 48, 34);
-      for (const id in ps) { if (!S.players[id]) continue; c.fillStyle = TEAM[S.players[id].c % 4] ? TEAM[S.players[id].c % 4].c : '#3d8bff'; c.beginPath(); c.arc(320 + Math.min(C.L, ps[id][0]) * k, 48, 6, 0, 7); c.fill(); }
+      for (const id in ps) { if (!S.players[id] || ps[id][2] & 8) continue; c.fillStyle = TEAM[S.players[id].c % 4] ? TEAM[S.players[id].c % 4].c : '#3d8bff'; c.beginPath(); c.arc(320 + Math.min(C.L, ps[id][0]) * k, 48, 6, 0, 7); c.fill(); }
       txt(c, '🏁', 1310, 48, 34);
     }
-    if (st.ph === 'play') pill(c, `도착 ${st.nf || 0}명`, 40, 48, 30, '#fff', '#222', 'left');
+    if (st.ph === 'play') pill(c, `도착 ${st.nf || 0}명` + (st.no ? ` · 탈락 ${st.no}명` : ''), 40, 48, 30, '#fff', '#222', 'left');
     if (P.ph !== 'play') { card(c, 400, 110, 800, 90, 28, '#fff'); txt(c, P.ph === 'intro' ? '바위를 피해 오른쪽으로 달려요! ⤴ 점프로 통나무·구덩이' : '준비!', 800, 155, 34, '#222'); }
     timer(c, 1490, 76, st.ph === 'play' ? st.left : null, st.dur || 100);
   }
@@ -763,7 +780,7 @@ const JOYDEF = {};
     make: (ids, o) => new Sim3.Run(ids, { seed: o.seed, lv: o.lv, dur: o.practice ? 45 : (o.opts.dur || 100), la0: o.la0 }),
     unpack: (v, prev) => Sim3.unpackRun(v, prev),
     bot(sim, id, dt, b) {
-      const p = sim.p[id]; if (!p || p.fin || p.stun > 0) return { x: 0, y: 0 };
+      const p = sim.p[id]; if (!p || p.fin || p.out || p.stun > 0) return { x: 0, y: 0 };
       let x = 0.92 + Math.random() * 0.08, y = 0, a = 0;
       const ahead = sim.C.ob.filter(o => o.x > p.x - 10 && o.x < p.x + 140);
       for (const o of ahead) {
@@ -779,28 +796,30 @@ const JOYDEF = {};
     },
     fx(e, H) {
       const cx = (H.S.st && H.S.st.cx) || 0;
-      if (e.t === 'squash') { H.stat(e.id, 'squash'); H.toast(e.id, '🪨 납작! 1.5초 뒤 바위 앞에서 다시 달려요'); H.FX.shake(6); H.beep(90, 0.2, 'sawtooth'); }
+      if (e.t === 'squash') { H.stat(e.id, 'squash'); H.toast(e.id, '🪨 납작! 딱 한 번 더 기회 · 1.5초 뒤 바위 앞에서 다시 달려요'); H.FX.shake(6); H.beep(90, 0.2, 'sawtooth'); }
+      else if (e.t === 'out') { H.stat(e.id, 'runout'); H.toast(e.id, '🪨 또 납작! 이번엔 탈락이에요 · 친구들을 응원해요'); H.FX.shake(8); H.beep(70, 0.3, 'sawtooth'); }
       else if (e.t === 'pit') { H.toast(e.id, '🕳 구덩이에 쏙! 다음엔 ⤴ 점프'); H.FX.pop(e.x - cx, e.y - 40, '쏙!', '#3a2416', 30); }
       else if (e.t === 'bonk') { H.toast(e.id, '💫 돌에 콩! 잠깐 멈춰요'); }
       else if (e.t === 'drop') { H.FX.burst(e.x - cx, e.y, 14, ['#8a7b6e', '#c9b8a6', '#fff']); H.beep(120, 0.1, 'sawtooth'); }
       else if (e.t === 'finish') { H.stat(e.id, 'runfin'); H.toast(e.id, `🏁 도착! ${e.rank}등`); if (e.rank <= 3) H.FX.confetti(40); H.beep(880 + (e.rank <= 3 ? 220 : 0), 0.12); }
       else if (e.t === 'jump') { const now = performance.now(); if (now - (this.jt || 0) > 120) { this.jt = now; H.sweep(400, 800, 0.08, 'triangle'); } }
     },
-    result(sim) { return { type: 'solo', title: '바위 탈출 순위 (도착 순 → 멀리 간 순)', unit: '', rows: sim.ranking().map(o => ({ id: o.id, rank: o.rank, v: o.fin ? `🏁 ${o.ft.toFixed(1)}초` : `${Math.round(o.x / 100)}m` })) }; },
+    result(sim) { return { type: 'solo', title: '바위 탈출 순위 (도착 순 → 멀리 간 순)', unit: '', rows: sim.ranking().map(o => ({ id: o.id, rank: o.rank, v: o.fin ? `🏁 ${o.ft.toFixed(1)}초` : `${Math.round(o.x / 100)}m` + (o.out ? ' · 탈락' : '') })) }; },
     draw(c, S) {
       const st = S.st || {}; S.runCam = S.runCam == null ? (st.cx || 0) : S.runCam + ((st.cx || 0) - S.runCam) * 0.2;
       const cx = S.runCam; c.save(); c.translate(-cx, 0); world(c, S, cx, cx + 1600, true); c.restore(); hud(c, S);
     },
     phone(c, S) { const V = VIEWBOX || { x0: 0, x1: 1600 }; world(c, S, V.x0, V.x1, false); },
-    act(P, st, uid) { const m = st.p && st.p[uid]; if (!m) return null; if (m[2] & 4) return { label: '🏁\n도착', ready: false }; return m[2] & 3 ? { label: '⤴\n점프', ready: false } : { label: '⤴\n점프', ready: true }; },
+    act(P, st, uid) { const m = st.p && st.p[uid]; if (!m) return null; if (m[2] & 8) return { label: '📣\n응원', ready: false }; if (m[2] & 4) return { label: '🏁\n도착', ready: false }; return m[2] & 3 ? { label: '⤴\n점프', ready: false } : { label: '⤴\n점프', ready: true }; },
     status(P, st, uid) {
       const m = st.p && st.p[uid], C = getC(st);
       if (!m) return [st.wait ? '불러오는 중…' : '곧 들어가요', '', ''];
-      if (P.ph !== 'play') return ['', '흰 동그라미가 나예요 · 오른쪽으로 달려요!', ''];
+      if (P.ph !== 'play') return ['', '흰 동그라미가 나예요 · 오른쪽으로 달려요! · 목숨 ❤❤', ''];
+      if (m[2] & 8) return ['🪨 탈락', '두 번 납작해서 이번 판은 끝 · 친구들을 응원해요', 'blue'];
       if (m[2] & 4) return ['🏁 도착!', '친구들을 응원해요', 'green'];
       if (m[2] & 2) return ['💫 앗!', '잠깐 멈췄어요 · 곧 다시 달려요', 'warn'];
       const left = C ? Math.max(0, Math.round((C.L - m[0]) / 100)) : 0, gap = Math.round((m[0] - (st.bx || 0) - 170) / 100);
-      return ['', `🏁까지 ${left}m · 바위와 ${gap}m · 통나무·구덩이는 ⤴ 점프`, gap < 3 ? 'red' : ''];
+      return ['', `${m[2] & 16 ? '❤ 마지막 목숨!' : '❤❤'} · 🏁까지 ${left}m · 바위와 ${gap}m · ⤴ 점프`, gap < 3 || m[2] & 16 ? 'red' : ''];
     },
     letter(st) { return st.runfin ? ['굴러오는 바위를 피해 끝까지 달린 너,'] : []; }
   };

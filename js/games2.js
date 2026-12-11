@@ -711,19 +711,44 @@ const GAMEDEF = {
   flag: {
     setup(ctx) {
       const lv = LVOF(ctx), n = ctx.practice ? 3 : (ctx.opts.n || [0, 10, 12, 15][lv]);
+      this.prep();
       ctx.setPub({ fg: { n: 0, total: n, lv, cur: { b: 0, w: 0 } } });
       return { lv, n, i: 0, cur: { b: 0, w: 0 }, T: [0, 3000, 2300, 1800][lv], pts: {}, cor: {}, rt: {}, evs: {}, st: {}, res: {}, r: Math.random };
     },
     begin(ctx, g) { ctx.setPub({ ph: 'play' }); ctx.after(600, () => this.next(ctx, g)); },
-    say(text) { try { const v = speechSynthesis.getVoices().find(q => /^ko/i.test(q.lang)); if (!v) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text.replace(/!/g, '')); u.lang = 'ko-KR'; u.voice = v; u.rate = 1.35; speechSynthesis.speak(u); } catch (e) { } },
+    /* v4.3 명령 목소리(교실 화면 컴퓨터에서만):
+       ① sounds/flag/ 의 녹음 파일(b·w = 청기·백기, up·dn = 올려·내려, n = 하지 마, 2 = 이어 말하기)이 있으면 조각을 이어서 튼다
+       ② 없으면 브라우저 한국어 음성(목록이 늦게 와도 기다렸다가, 한국어 목소리를 못 찾아도 ko-KR로 읽게)
+       ③ 그것도 막히면 화면 글자 + 삑 소리만 */
+    VKEYS: ['b', 'w', 'up', 'up2', 'upn', 'upn2', 'dn', 'dn2', 'dnn', 'dnn2'],
+    vfile: k => 'sounds/flag/' + k + '.mp3',
+    prep() {
+      try { speechSynthesis.getVoices(); if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', () => speechSynthesis.getVoices()); } catch (e) { }
+      if (this.vTry || typeof SND === 'undefined' || !SND.load) return; this.vTry = 1;
+      SND.load(this.vfile('b')).then(b => { if (b) this.VKEYS.slice(1).forEach(k => SND.load(this.vfile(k))); });   // 첫 파일이 없으면 나머지는 부르지 않는다
+    },
+    say(text, voice) {
+      try {
+        if (voice && typeof SND !== 'undefined' && !SND.locked() && voice.every(k => SND.has(this.vfile(k)))) {
+          SND.hush(); let at = 0; voice.forEach((k, i) => { SND.clip(this.vfile(k), at, 1.1); at += SND.dur(this.vfile(k)) / 1.1 - (i % 2 ? 0.05 : 0.12); }); return;
+        }
+      } catch (e) { }
+      try {
+        const S = window.speechSynthesis; if (!S || typeof SpeechSynthesisUtterance === 'undefined') return;
+        const vs = S.getVoices() || [], v = vs.find(q => /^ko/i.test(q.lang) && /google|online|natural/i.test(q.name)) || vs.find(q => /^ko/i.test(q.lang));
+        S.cancel(); if (S.paused) S.resume();
+        const u = new SpeechSynthesisUtterance(text.replace(/!/g, '')); u.lang = 'ko-KR'; if (v) u.voice = v; u.rate = 1.3; u.pitch = 1.1; u.volume = 1;
+        setTimeout(() => { try { S.speak(u); } catch (e) { } }, 40);   // 크롬: cancel 바로 뒤 speak는 가끔 씹혀서 살짝 띄운다
+      } catch (e) { }
+    },
     next(ctx, g) {
       if (g.i >= g.n) return ctx.done();
-      g.i++; const c = Sim3.flagCmd(g.r, g.lv, g.cur); g.cmd = c; g.evs = {}; g.res = {}; g.t0 = ctx.now(); g.t1 = g.t0 + g.T; g.open = true;
+      g.i++; const c = Sim3.flagCmd(g.r, g.lv, g.cur); g.cmd = c; g.evs = {}; g.res = {}; g.t0 = ctx.now(); g.t1 = g.t0 + g.T + (c.parts.length - 1) * 500; g.open = true;   // 두 깃발 명령은 말이 길어 0.5초 더
       ctx.active().forEach(id => (g.st[id] = { b: g.cur.b, w: g.cur.w }));
       ctx.ask({ type: 'flags', st: g.cur, label: g.lv === 3 ? '큰 화면의 명령을 보고!' : c.text, big: g.lv !== 3 });
       ctx.setPub({ fg: { n: g.i, total: g.n, lv: g.lv, cur: g.cur, text: c.text, t0: g.t0, t1: g.t1, res: null } });
-      ctx.beep(880, 0.06); this.say(c.text);
-      ctx.after(g.T + 350, () => this.judge(ctx, g));   // 0.35초: 마감 직전에 누른 입력이 도착할 여유
+      ctx.beep(880, 0.06); this.say(c.text, c.voice);
+      ctx.after(g.t1 - g.t0 + 350, () => this.judge(ctx, g));   // 0.35초: 마감 직전에 누른 입력이 도착할 여유
     },
     judge(ctx, g) {
       g.open = false; ctx.askClose(); let ok = 0;
@@ -860,7 +885,7 @@ const GAMEDEF = {
   },
 
   /* ═════ 11 마음 별자리 (하늘도시) — 무인도 자리 ═════
-     질문 5개에 폰으로 답을 적어요. 누가 썼는지는 어디에도 나오지 않고(선생님 조종판에도) 답만 별 카드로 떠요.
+     질문 7개(v4.3: 내년의 나·내년에 바라는 친구 추가)에 폰으로 답을 적어요. 누가 썼는지는 어디에도 나오지 않고(선생님 조종판에도) 답만 별 카드로 떠요.
      답을 마감하면 선생님이 조종판에서 먼저 살펴보고(같은 답 묶기·가리기) '답 보여 주기'를 눌러야 큰 화면에 나와요.
      점수는 없어요. 답할 때마다 하늘에 별이 하나씩 생기고, 마지막에 우리 반 별자리와 한마디가 나와요.
      하·중·상 = 답할 시간 120·90·60초 (선생님이 '답 마감'으로 언제든 닫을 수 있음) */
@@ -870,7 +895,9 @@ const GAMEDEF = {
       { q: '그 친구를 그렇게 생각한 이유는 무엇인가요?', sub: '', ph: '예) 모르는 친구에게도 먼저 도와줘요', max: 60 },
       { q: '내가 스스로 잘하는 점은 무엇인가요?', sub: '성격과 관련된 점을 적어요', ph: '예) 끝까지 포기하지 않아요', max: 60 },
       { q: '우리 반에서 벌어지고 있는 속상한 일은 무엇이 있나요?', sub: '욕설, 비난처럼 바뀌었으면 하는 일 · 친구 이름은 쓰지 않아요', ph: '예) 장난으로 하는 욕', max: 60 },
-      { q: '우리 반이 어떻게 변화되었으면 좋겠나요?', sub: '', ph: '예) 서로 고맙다는 말을 더 했으면', max: 60 }
+      { q: '우리 반이 어떻게 변화되었으면 좋겠나요?', sub: '', ph: '예) 서로 고맙다는 말을 더 했으면', max: 60 },
+      { q: '내년에 나는 어떤 사람이 되어 있을까요?', sub: '1년 뒤의 나를 떠올려 봐요', ph: '예) 친구 말을 끝까지 들어 주는 사람', max: 60 },
+      { q: '내년에는 어떤 친구들이 많았으면 하나요?', sub: '친구 이름은 쓰지 않아요', ph: '예) 먼저 인사해 주는 친구', max: 60 }
     ],
     END: ['우리 모두는 한 명 한 명 우주의 중심이랍니다.', '누구든 소중하고 짧은 인생,', '서로 도와주며 행복하게 살아봅시다.'],
     PAGE: 12,
@@ -1069,7 +1096,7 @@ Object.assign(RULES, {
   zoom: ['사진의 아주 작은 부분부터 보여 줘요', '폰에 답을 적어요 (단서마다 한 번)', '첫 단서 30점, 두 번째 20점, 세 번째 10점', '틀려도 다음 단서에서 다시 도전'],
   ten: ['"준비!!!" 다음에 "시작!!!"이 나오면 세기 시작', '마음속으로 정해진 초를 세고 폰을 한 번 탭', '1판 10초 → 2판 13초 → 3판 15초', '정해진 초에 가장 가까운 사람이 1등'],
   marble: ['모두의 구슬이 동시에 떨어져요 · 폰으로는 응원만!', '엘리베이터 ▲에 타면 위로 끌려 올라가요', '깔때기에 몰리면 병목 발사대가 슝! 되돌이 파이프에 빠지면 다시 위로', '먼저 결승선을 통과한 순서대로 · 최대 2분'],
-  sky: ['질문 5개에 폰으로 내 마음을 적어요', '누가 썼는지는 나오지 않고 답만 별 카드로 떠요', '선생님이 먼저 살펴본 뒤 큰 화면에 보여 줘요', '점수는 없어요 · 솔직하고 따뜻하게!'],
+  sky: ['질문 7개에 폰으로 내 마음을 적어요', '누가 썼는지는 나오지 않고 답만 별 카드로 떠요', '선생님이 먼저 살펴본 뒤 큰 화면에 보여 줘요', '점수는 없어요 · 솔직하고 따뜻하게!'],
   bridge: ['다리 블록 중 하나를 폰에서 몰래 골라요 (마감 전엔 바꿀 수 있어요)', '같은 블록을 고른 사람이 적을수록 멀리 가요: 혼자 3칸 · 2명 2칸 · 3명 1칸', '4명 이상 같은 걸 고르면 와르르! 0칸', '남들이 안 고를 블록을 맞히는 눈치 싸움 · 멀리 간 사람이 1등'],
   flag: ['큰 화면의 명령을 보고 폰의 깃발을 눌러요 (누를 때마다 올렸다↔내렸다)', '왼쪽 파랑 = 청기, 오른쪽 하양 = 백기', "'~하지 마'는 그 깃발을 그대로 두기! 바꾸면 틀려요", '시간이 끝날 때 깃발이 명령과 같으면 +10점'],
   btn: ['단추 6개 중 하나를 폰에서 몰래 골라요 (마감 전엔 바꿀 수 있어요)', '마감되면 단추를 하나씩 눌러 봐요… 두근두근', '보통 단추 +10점 · ✨ 황금 단추 +20점', '💥 폭탄 단추를 고른 친구는 펑! 그 판만 0점 (탈락 없음)'],

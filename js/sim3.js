@@ -152,14 +152,14 @@
      떨어지기 직전 3초 안에 마지막으로 부딪힌 친구가 ⭐+1. 별이 많은 순, 같으면 덜 떨어진 순.
      💨 돌진 단추: 미는 방향으로 확 튀어 나가고, 돌진하는 동안은 무거워서(3배) 더 세게 민다.
      하: 판이 그대로·덜 미끄러움·돌진 2.5초마다 · 중: 판이 조금 줄어듦·돌진 2초 · 상: 판이 많이 줄고 더 미끄러움·돌진 1.5초 */
-  const BC = { x: 800, y: 530, rx: 660, ry: 318 };
+  const BW = 1.3, BC = { x: 800 * BW, y: 530 * BW, rx: 660 * BW, ry: 318 * BW };   // v4.3: 판(세계)을 1.3배로 넓힘 — 교실 화면은 1/1.3로 줄여 그린다
   class Bumper {
     constructor(pids, opts) {
       opts = opts || {};
       this.lv = LV(opts.lv); this.r = rng(opts.seed || Date.now());
       this.dur = opts.dur || 90; this.left = this.dur; this.R = 24;
       this.kMin = [0, 0.9, 0.72, 0.58][this.lv]; this.k = 1; this.fric = [0, 2.3, 1.8, 1.35][this.lv]; this.cdMax = [0, 2.5, 2.0, 1.5][this.lv];
-      this.acc = 1000; this.vmax = 300; this.la0 = opts.la0 || (() => 0);
+      this.acc = 1100; this.vmax = 340; this.la0 = opts.la0 || (() => 0);   // v4.3: 판이 넓어져 조금 빠르게
       this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = 0; this.t = 0;
       pids.forEach(id => this.add(id));
     }
@@ -243,7 +243,7 @@
       return o;
     }
   }
-  Bumper.C = BC;
+  Bumper.C = BC; Bumper.W = BW;
   function unpackIx(v, prev, extra) {
    // ix가 빠진 상태는 앞에 받은 id 목록으로
     if (!v || typeof v !== 'object' || typeof v.pp !== 'string') return v;
@@ -256,7 +256,7 @@
      대왕 체력 = 6 + 인원 × (하 2.6 · 중 3.4 · 상 4.2), 구슬은 0.4~0.55초마다 하나씩 생긴다(30명·중: 체력 108, 2분 동안 생기는 구슬 약 240개)
      반 전체가 한 팀. 들판에 떨어진 ☀햇살 구슬을 주워(닿으면 자동) ☀ 던지기 단추를 누르면 위로 똑바로 날아간다.
      좌우로 움직이는 먹구름 대왕 바로 아래에서 던져야 맞는다. 제한 시간 안에 체력을 0으로 만들면 반 전체 승리.
-     대왕의 번개: 빨간 동그라미가 먼저 생기고 1.3초 뒤 번쩍 → 안에 있던 친구는 1.8초 찌릿(구슬도 떨어뜨림). 탈락은 없다.
+     대왕의 번개: 빨간 동그라미가 먼저 생기고 1.3초 뒤 번쩍 → 안에 있던 친구는 1.8초 찌릿(구슬도 떨어뜨림). v4.3: 목숨 3개 — 세 번째 찌릿이면 탈락(구름 위로 쉬러 감), 모두 탈락하면 반 전체 패배.
      중·상: 대왕 바로 아래로 비가 쏟아지기도 한다(아래에 서 있으면 찌릿) → 언제 아래로 들어갈지 눈치 게임.
      하: 번개 4.5초마다·느린 대왕 · 중: 3.2초마다 + 가끔 비 · 상: 2.3초마다 + 자주 비, 번개 예고가 짧다 */
   const BF = { x0: 60, x1: 1540, y0: 380, y1: 850, bossY: 250, bossW: 300 };
@@ -265,17 +265,17 @@
       opts = opts || {};
       this.lv = LV(opts.lv); this.r = rng(opts.seed || Date.now());
       this.dur = opts.dur || 120; this.left = this.dur; this.t = 0; this.R = 20; this.speed = 230; this.la0 = opts.la0 || (() => 0);
-      this.atkIv = [0, 4.5, 3.2, 2.3][this.lv]; this.orbIv = [0, 0.4, 0.5, 0.55][this.lv]; this.orbT = 0; this.warnT = [0, 1.4, 1.3, 0.95][this.lv]; this.rainP = [0, 0, 0.3, 0.5][this.lv];
+      this.atkIv = [0, 4.5, 3.3, 2.7][this.lv]; this.orbIv = [0, 0.4, 0.5, 0.55][this.lv]; this.orbT = 0; this.warnT = [0, 1.4, 1.3, 1.1][this.lv]; this.rainP = [0, 0, 0.3, 0.35][this.lv];   // v4.3: 목숨이 생겨 상을 조금 순하게
       this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = 0;
       this.orbs = []; this.shots = []; this.warns = []; this.rain = null; this.atkT = 3; this.bx = 800; this.bvx = 0; this.flash = 0; this.hitsTotal = 0; this.orbV = 0;
       pids.forEach(id => this.add(id));
       this.hpMax = this.hp = this.calcHp(pids.length);
     }
-    calcHp(n) { return Math.max(5, Math.round((6 + Math.max(1, n) * [0, 2.6, 3.4, 4.2][this.lv]) * (this.dur / 120))); }   // 사람이 많을수록 체력도 많다
+    calcHp(n) { return Math.max(5, Math.round((6 + Math.max(1, n) * [0, 2.3, 3.0, 3.7][this.lv]) * (this.dur / 120))); }   // v4.3: 탈락이 생겨서 조금 낮춤   // 사람이 많을수록 체력도 많다
     add(id) {
       if (this.p[id]) return;
       const x = BF.x0 + 60 + this.r() * (BF.x1 - BF.x0 - 120), y = BF.y1 - 40 - this.r() * 140;
-      this.p[id] = { x, y, vx: 0, vy: 0, orb: 0, stun: 0, hits: 0, throws: 0, la: this.la0(id) | 0 };
+      this.p[id] = { x, y, vx: 0, vy: 0, orb: 0, stun: 0, hits: 0, throws: 0, lives: 3, out: 0, la: this.la0(id) | 0 };
       this.pids.push(id); this.ixV++;
       if (this.ph === 'play') { this.hpMax += 3; this.hp += 3; }   // 중간에 들어오면 대왕도 조금 튼튼해진다
     }
@@ -288,7 +288,7 @@
         this.orbs.push({ x: x | 0, y: y | 0 }); this.orbV++; return;
       }
     }
-    zap(p, id, why) { p.stun = 1.8; if (p.orb) { p.orb = 0; this.orbs.push({ x: p.x | 0, y: Math.min(BF.y1 - 10, p.y + 30) | 0 }); this.orbV++; } this.ev.push({ t: 'zap', id, why, x: p.x | 0, y: p.y | 0 }); }
+    zap(p, id, why) { p.stun = 1.8; p.inv = 3.3; p.lives--; if (p.lives <= 0) { p.out = 1; p.lives = 0; } if (p.orb) { p.orb = 0; this.orbs.push({ x: p.x | 0, y: Math.min(BF.y1 - 10, p.y + 30) | 0 }); this.orbV++; } this.ev.push({ t: 'zap', id, why, x: p.x | 0, y: p.y | 0, lives: p.lives, out: p.out }); }
     step(dt, inputs) {
       if (this.ph !== 'play') return;
       this.t += dt; this.left -= dt; if (this.flash > 0) this.flash -= dt;
@@ -301,6 +301,8 @@
       if (this.bx < 260) { this.bx = 260; this.bvx = sp; } if (this.bx > 1340) { this.bx = 1340; this.bvx = -sp; }
       for (const id of ids) {
         const p = this.p[id], raw = inputs[id] || {};
+        if (p.out) { if (raw.a != null) p.la = raw.a; continue; }   // 탈락: 움직이지도 줍지도 못함
+        if (p.inv > 0) p.inv -= dt;   // 찌릿 뒤 1.5초는 또 맞지 않음(깜빡깜빡)
         if (p.stun > 0) { p.stun -= dt; p.vx = p.vy = 0; if (raw.a != null) p.la = raw.a; continue; }
         const i = inp(raw); p.vx = i.x * this.speed; p.vy = i.y * this.speed;
         p.x = clamp(p.x + p.vx * dt, BF.x0 + this.R, BF.x1 - this.R); p.y = clamp(p.y + p.vy * dt, BF.y0, BF.y1);
@@ -321,9 +323,9 @@
       this.atkT -= dt * (1 + rage * 0.5);
       if (this.atkT <= 0) {
         this.atkT = this.atkIv * (0.8 + this.r() * 0.4);
-        if (this.rainP && this.r() < this.rainP && !this.rain) { this.rain = { x: this.bx, w: 300, t: 0, warn: this.warnT * 0.8, on: 1.1 }; this.ev.push({ t: 'rain' }); }
+        if (this.rainP && this.r() < this.rainP && !this.rain) { this.rain = { x: this.bx, w: 300, t: 0, warn: this.warnT, on: 1.1 }; this.ev.push({ t: 'rain' }); }
         else {
-          const live = ids.filter(id => this.p[id].stun <= 0), n = Math.max(1, Math.ceil(ids.length / 5));
+          const live = ids.filter(id => this.p[id].stun <= 0 && !this.p[id].out && !(this.p[id].inv > 0)), n = Math.max(1, Math.ceil(live.length / 5));
           for (let k = 0; k < n; k++) {
             const tg = live.length ? this.p[live[(this.r() * live.length) | 0]] : null;
             const x = tg ? tg.x + (this.r() - 0.5) * 60 : BF.x0 + this.r() * (BF.x1 - BF.x0), y = tg ? tg.y + (this.r() - 0.5) * 40 : BF.y0 + this.r() * (BF.y1 - BF.y0);
@@ -334,32 +336,33 @@
       }
       for (let k = this.warns.length - 1; k >= 0; k--) {
         const w = this.warns[k]; w.t += dt;
-        if (w.t >= w.d) { this.warns.splice(k, 1); this.ev.push({ t: 'bolt', x: w.x, y: w.y }); for (const id of ids) { const p = this.p[id]; if (p.stun <= 0 && Math.hypot(p.x - w.x, (p.y - w.y) * 1.25) < w.r) this.zap(p, id, 'bolt'); } }
+        if (w.t >= w.d) { this.warns.splice(k, 1); this.ev.push({ t: 'bolt', x: w.x, y: w.y }); for (const id of ids) { const p = this.p[id]; if (!p.out && p.stun <= 0 && !(p.inv > 0) && Math.hypot(p.x - w.x, (p.y - w.y) * 1.25) < w.r) this.zap(p, id, 'bolt'); } }
       }
       if (this.rain) {
         const R = this.rain; R.t += dt;
-        if (R.t >= R.warn) for (const id of ids) { const p = this.p[id]; if (p.stun <= 0 && Math.abs(p.x - R.x) < R.w / 2) this.zap(p, id, 'rain'); }
+        if (R.t >= R.warn) for (const id of ids) { const p = this.p[id]; if (!p.out && p.stun <= 0 && !(p.inv > 0) && Math.abs(p.x - R.x) < R.w / 2) this.zap(p, id, 'rain'); }
         if (R.t >= R.warn + R.on) this.rain = null;
       }
       this.orbT -= dt; if (this.orbT <= 0 && this.orbs.length < this.orbGoal()) { this.orbT = this.orbIv; this.spawnOrb(); }   // 구슬은 조금씩 새로 생긴다(던질 수 있는 양 = 대왕을 이기는 빠르기)
+      if (ids.length && ids.every(id => this.p[id].out)) { this.ph = 'done'; this.win = false; this.ev.push({ t: 'allout' }); }   // 모두 탈락 → 패배
       if (this.left <= 1e-6) { this.left = 0; this.ph = 'done'; this.win = false; }
     }
     ranking() { return rankBy(this.pids.map(id => ({ id, hits: this.p[id].hits, throws: this.p[id].throws })), o => o.hits * 1000 + o.throws, true); }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
-    flags(p) { return (p.orb ? 1 : 0) | (p.stun > 0 ? 2 : 0); }
+    flags(p) { return (p.orb ? 1 : 0) | (p.stun > 0 ? 2 : 0) | (p.out ? 4 : 0) | (p.inv > 0 && p.stun <= 0 ? 8 : 0); }   // 8: 찌릿 뒤 잠깐 안 맞음(깜빡)
     common() {
-      return { bx: this.bx | 0, hp: this.hp, hpMax: this.hpMax, fl: this.flash > 0 ? 1 : 0, rage: +(1 - this.hp / this.hpMax).toFixed(2), sh: this.shots.map(s => [s.x | 0, s.y | 0]),
+      return { no: this.pids.filter(id => this.p[id].out).length, bx: this.bx | 0, hp: this.hp, hpMax: this.hpMax, fl: this.flash > 0 ? 1 : 0, rage: +(1 - this.hp / this.hpMax).toFixed(2), sh: this.shots.map(s => [s.x | 0, s.y | 0]),
         wn: this.warns.map(w => [w.x, w.y, w.r, +(w.t / w.d).toFixed(2)]), rn: this.rain ? [this.rain.x | 0, this.rain.w, +(this.rain.t / this.rain.warn).toFixed(2)] : null,
         left: Math.max(0, +this.left.toFixed(1)), dur: this.dur, ph: this.ph, win: this.ph === 'done' ? !!this.win : null };
     }
     snap() {
-      const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x | 0, q.y | 0, this.flags(q), q.hits]; }
+      const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x | 0, q.y | 0, this.flags(q), q.hits, q.lives]; }
       const ob = []; for (const o of this.orbs) ob.push(o.x, o.y);
       return Object.assign({ p, ob }, this.common());
     }
     netSnap() {
       this.netN = (this.netN || 0) + 1;
-      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), Math.min(35, q.hits)]; }, 2), iv: this.ixV }, this.common());
+      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), Math.min(35, q.hits), q.lives]; }, 3), iv: this.ixV }, this.common());
       if (this.sentOb !== this.orbV || this.netN % 8 === 0) { this.sentOb = this.orbV; o.ob = packPos(this.orbs.map((_, k) => k), k => [this.orbs[k].x, this.orbs[k].y], 0); }
       if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); }
       return o;
@@ -577,7 +580,7 @@
 
   /* ───────── 24. 굴러오는 바위 탈출 (산길) ─────────
      옆으로 긴 산길. 뒤에서 큰 바위가 굴러온다(점점 빨라지고, 맨 앞 친구와 너무 멀어지면 더 빨라져서 모두가 한 화면 안에 있게).
-     조이스틱으로 달리고(위아래 길 바꾸기), ⤴ 점프 단추로 통나무·구덩이를 넘는다. 바위에 닿으면 납작! 1.5초 뒤 바위 앞에서 다시 달린다(탈락 없음).
+     조이스틱으로 달리고(위아래 길 바꾸기), ⤴ 점프 단추로 통나무·구덩이를 넘는다. v4.3: 바위에 처음 닿으면 납작! 1.5초 뒤 바위 앞에서 한 번만 다시 달리고, 두 번째로 닿으면 탈락.
      구덩이에 빠지면 1.2초 멈췄다가 조금 뒤에서, 떨어지는 돌(중·상, 빨간 표시)·좌우로 굴러다니는 작은 돌(상)·울타리 틈(상).
      결승선에 들어온 순서, 시간이 다 되면 멀리 간 순. 코스는 seed로 만들어서 폰도 똑같이 그린다(runCourse) */
   const RN = { y0: 340, y1: 840, R: 20 };
@@ -600,28 +603,33 @@
       opts = opts || {};
       this.lv = LV(opts.lv); this.seed = opts.seed || Date.now(); this.r = rng(this.seed);
       this.C = runCourse(this.seed, this.lv); this.dur = opts.dur || 100; this.left = this.dur; this.t = 0; this.la0 = opts.la0 || (() => 0);
-      this.speed = 230; this.bx = 0; this.vb0 = [0, 150, 172, 195][this.lv];
+      this.speed = 230; this.bx = 0; this.vb0 = [0, 135, 140, 160][this.lv];   // v4.3: 탈락이 생겨서 바위를 조금 느리게(빨라져도 달리기 230보다 느림)
       this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = 0; this.order = []; this.drops = []; this.dropT = 3;
       pids.forEach(id => this.add(id));
     }
     add(id) {
       if (this.p[id]) return; const n = this.pids.length;
       const x = this.ph === 'play' ? this.bx + 340 : 360 + (n % 5) * 34, y = RN.y0 + 40 + ((n * 61) % (RN.y1 - RN.y0 - 80));
-      this.p[id] = { x, y, jz: 0, jt: 0, jcd: 0, stun: 0, inv: 0, fin: 0, ft: 0, hits: 0, la: this.la0(id) | 0 };
+      this.p[id] = { x, y, jz: 0, jt: 0, jcd: 0, stun: 0, inv: 0, fin: 0, ft: 0, hits: 0, lives: 2, out: 0, la: this.la0(id) | 0 };
       this.pids.push(id); this.ixV++;
     }
     start() { this.ph = 'play'; }
     rollerY(o) { return RN.y0 + 30 + (RN.y1 - RN.y0 - 60) * (0.5 + 0.5 * Math.sin(this.t * o.sp + o.ph)); }
-    lead() { let m = 0; for (const id of this.pids) { const p = this.p[id]; if (!p.fin && p.x > m) m = p.x; } return m; }
-    squash(id, p) { p.stun = 1.5; p.inv = 2.5; p.hits++; p.x = this.bx + 560; this.ev.push({ t: 'squash', id }); }   // 납작 → 바위 조금 앞에서(바위가 1.5초 동안 다가오는 만큼 더 앞에) 다시
+    lead() { let m = 0; for (const id of this.pids) { const p = this.p[id]; if (!p.fin && !p.out && p.x > m) m = p.x; } return m; }
+    squash(id, p) {
+      p.hits++; p.lives--;
+      if (p.lives <= 0) { p.out = 1; p.ox = Math.min(p.x, this.C.L) | 0; p.stun = 0; p.jt = 0; p.jz = 0; this.ev.push({ t: 'out', id }); return; }   // 두 번째: 탈락(다시 안 살아남)
+      p.stun = 1.5; p.inv = 2.5; p.x = this.bx + 560; this.ev.push({ t: 'squash', id });   // 첫 번째: 바위 조금 앞에서(바위가 1.5초 동안 다가오는 만큼 더 앞에) 한 번 더
+    }
     step(dt, inputs) {
       if (this.ph !== 'play') return;
       this.t += dt; this.left -= dt;
       const el = this.dur - this.left, R = RN.R, L = this.C.L;
-      const lead = this.lead(), vb = this.vb0 * (1 + Math.min(0.45, el / 120)) + Math.max(0, lead - this.bx - 1250) * 2.5;
+      const lead = this.lead(), vb = this.vb0 * (1 + Math.min(0.25, el / 160)) + Math.max(0, lead - this.bx - 1250) * 2.5;
       this.bx += vb * dt; if (this.bx > L - 200) this.bx = L - 200;
       for (const id of this.pids) {
         const p = this.p[id], raw = inputs[id] || {};
+        if (p.out) { p.x = this.cam() + 800; p.y = (RN.y0 + RN.y1) / 2; continue; }   // 탈락: 몸은 없고, 폰 화면이 경주를 따라가며 보여 준다
         if (p.fin) continue;
         if (p.jt > 0) { p.jt -= dt; p.jz = Math.sin(Math.min(1, 1 - p.jt / 0.6) * Math.PI); if (p.jt <= 0) { p.jt = 0; p.jz = 0; } }
         if (p.jcd > 0) p.jcd -= dt;
@@ -639,23 +647,23 @@
           else if (o.k === 'roller' && p.jt <= 0 && Math.abs(p.x - o.x) < 34 && Math.abs(p.y - this.rollerY(o)) < 40) { p.stun = 1.0; p.x -= 60; this.ev.push({ t: 'bonk', id, x: o.x | 0, y: this.rollerY(o) | 0 }); break; }
         }
         if (p.inv > 0) p.inv -= dt;
-        if (p.x < this.bx + 150 + R && p.stun <= 0 && !(p.inv > 0)) this.squash(id, p);
+        if (p.x < this.bx + 150 + R && p.stun <= 0 && !(p.inv > 0)) { this.squash(id, p); if (p.out) continue; }
         if (p.x < this.bx + 150 + R) p.x = this.bx + 150 + R;   // 무적일 때도 바위 속으로는 못 들어감
         if (p.x >= L) { p.x = L + 40 + (this.order.length % 6) * 30; p.fin = 1; p.ft = el; this.order.push(id); this.ev.push({ t: 'finish', id, rank: this.order.length }); }
       }
       // 떨어지는 돌(중·상): 맨 앞 친구들 근처에 빨간 표시 → 1.3초 뒤 쿵
       if (this.lv >= 2) {
         this.dropT -= dt; if (this.dropT <= 0) { this.dropT = this.lv === 3 ? 2.2 : 3.2; const x = clamp(lead - 80 - this.r() * 500, this.bx + 400, L - 300), y = RN.y0 + 60 + this.r() * (RN.y1 - RN.y0 - 120); if (x > this.bx + 300) this.drops.push({ x: x | 0, y: y | 0, r: 70, t: 0, d: 1.3 }); }
-        for (let k = this.drops.length - 1; k >= 0; k--) { const d = this.drops[k]; d.t += dt; if (d.t >= d.d) { this.drops.splice(k, 1); this.ev.push({ t: 'drop', x: d.x, y: d.y }); for (const id of this.pids) { const p = this.p[id]; if (!p.fin && p.stun <= 0 && p.jt <= 0 && Math.hypot(p.x - d.x, (p.y - d.y) * 1.2) < d.r) { p.stun = 1.3; this.ev.push({ t: 'bonk', id, x: d.x, y: d.y }); } } } }
+        for (let k = this.drops.length - 1; k >= 0; k--) { const d = this.drops[k]; d.t += dt; if (d.t >= d.d) { this.drops.splice(k, 1); this.ev.push({ t: 'drop', x: d.x, y: d.y }); for (const id of this.pids) { const p = this.p[id]; if (!p.fin && !p.out && p.stun <= 0 && p.jt <= 0 && Math.hypot(p.x - d.x, (p.y - d.y) * 1.2) < d.r) { p.stun = 1.3; this.ev.push({ t: 'bonk', id, x: d.x, y: d.y }); } } } }
       }
-      if (this.order.length === this.pids.length && this.pids.length) { this.ph = 'done'; }
+      if (this.pids.length && this.pids.every(id => this.p[id].fin || this.p[id].out)) { this.ph = 'done'; }   // 모두 도착했거나 탈락
       if (this.left <= 1e-6) { this.left = 0; this.ph = 'done'; }
     }
     cam() { return Math.max(0, Math.min(this.C.L + 300 - 1600, this.bx - 150)); }
-    ranking() { const fin = {}; this.order.forEach((id, k) => (fin[id] = k)); return rankBy(this.pids.map(id => { const p = this.p[id]; return { id, fin: p.fin, ft: p.ft, x: Math.min(p.x, this.C.L) | 0, k: p.fin ? fin[id] : 0 }; }), o => o.fin ? 1e7 - o.k : o.x, true); }
+    ranking() { const fin = {}; this.order.forEach((id, k) => (fin[id] = k)); return rankBy(this.pids.map(id => { const p = this.p[id]; return { id, fin: p.fin, ft: p.ft, out: p.out, x: p.out ? p.ox : Math.min(p.x, this.C.L) | 0, k: p.fin ? fin[id] : 0 }; }), o => o.fin ? 1e7 - o.k : o.x, true); }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
-    flags(p) { return (p.jt > 0 ? 1 : 0) | (p.stun > 0 ? 2 : 0) | (p.fin ? 4 : 0); }
-    common() { return { cs: [this.seed, this.lv], bx: this.bx | 0, cx: this.cam() | 0, tt: +this.t.toFixed(2), dr: this.drops.map(d => [d.x, d.y, d.r, +(d.t / d.d).toFixed(2)]), nf: this.order.length, left: Math.max(0, +this.left.toFixed(1)), dur: this.dur, ph: this.ph }; }
+    flags(p) { return (p.jt > 0 ? 1 : 0) | (p.stun > 0 ? 2 : 0) | (p.fin ? 4 : 0) | (p.out ? 8 : 0) | (p.lives === 1 ? 16 : 0); }   // 16: 목숨이 하나 남음
+    common() { return { no: this.pids.filter(id => this.p[id].out).length, cs: [this.seed, this.lv], bx: this.bx | 0, cx: this.cam() | 0, tt: +this.t.toFixed(2), dr: this.drops.map(d => [d.x, d.y, d.r, +(d.t / d.d).toFixed(2)]), nf: this.order.length, left: Math.max(0, +this.left.toFixed(1)), dur: this.dur, ph: this.ph }; }
     snap() { const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x | 0, q.y | 0, this.flags(q), Math.round(q.jz * 9)]; } return Object.assign({ p }, this.common()); }
     netSnap() {   // x는 화면 왼쪽(카메라)에서 잰 값으로 보낸다(길이 1만 px이 넘어도 글자 2개로)
       this.netN = (this.netN || 0) + 1; const cx = this.cam();
@@ -677,7 +685,7 @@
     return st;
   }
   function unpackBoss(v, prev) {
-    const st = unpackIx(v, prev, 2); if (!st || typeof st !== 'object' || typeof v.pp !== 'string') return st;
+    const st = unpackIx(v, prev, 3); if (!st || typeof st !== 'object' || typeof v.pp !== 'string') return st;
     if (typeof v.ob === 'string') { const ob = []; for (let i = 0; i + 4 <= v.ob.length; i += 4) ob.push(parseInt(v.ob.substr(i, 2), 36) * 2, parseInt(v.ob.substr(i + 2, 2), 36) * 2); st.ob = ob; }
     else st.ob = (prev && prev.ob) || [];
     return st;
@@ -702,13 +710,14 @@
     else if (lv === 2) parts = x < 0.6 ? [[pick(), 0]] : x < 0.85 ? [['b', 0], ['w', 0]] : [[pick(), 1]];
     else parts = x < 0.3 ? (r() < 0.5 ? [['b', 1], ['w', 0]] : [['w', 0], ['b', 1]]) : x < 0.5 ? [['b', 0], ['w', 0]] : x < 0.65 ? (r() < 0.5 ? [['b', 0], ['w', 1]] : [['w', 1], ['b', 0]]) : x < 0.85 ? [[pick(), 0]] : [[pick(), 1]];
     if (parts.length === 2 && r() < 0.5 && !(parts[0][1] || parts[1][1])) parts.reverse();
-    const tg = { b: cur.b, w: cur.w }, words = [];
+    const tg = { b: cur.b, w: cur.w }, words = [], voice = [];
     parts.forEach(([f, neg], k) => {
       const act = cur[f] ? 0 : 1, last = k === parts.length - 1;   // 언제나 '바뀌는 쪽'을 말한다(하지 마 = 바꾸면 틀림)
       if (!neg) tg[f] = act;
       words.push(FNAME[f] + ' ' + ACT[act][(neg ? 2 : 0) + (last ? 0 : 1)]);
+      voice.push(f, (act ? 'up' : 'dn') + (neg ? 'n' : '') + (last ? '' : '2'));   // 목소리 파일 이름: b·w + up/dn(+n=하지 마)(+2=이어 말하기)
     });
-    return { text: words.join(' ') + '!', parts, target: tg, trap: parts.some(p => p[1]) };
+    return { text: words.join(' ') + '!', parts, target: tg, trap: parts.some(p => p[1]), voice };
   }
   // 판정: evs = [{at, b, w}] (그 학생이 보낸 깃발 상태들), 마감 시각까지 마지막 상태가 목표와 같으면 정답. rt = 마지막으로 바꾼 시각 - 시작
   function flagJudge(evs, cur, target, t0, t1) {

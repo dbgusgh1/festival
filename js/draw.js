@@ -397,8 +397,8 @@ function lerpTo(disp, id, x, y, k) {
   if (!d) d = disp[id] = { x, y, mv: 0, dir: 0, fx: x, fy: y, tx: x, ty: y, tc: now, iv: 90, buf: [] };
   d.fr = LERP.frame;
   let nx, ny;
-  if (LERP.ts != null) {
-    // 폰(나·친구·게·방해꾼 모두 같은 시간선): 받은 위치를 (보낸 시각, x, y)로 모아 두고, 0.2초 전 시각의 위치를 앞뒤 두 위치 사이에서 계산한다.
+  if (LERP.ts != null && id !== LERP.me) {   // v4.3: 폰의 '나'는 늦추지 않는다(아래 else) — 범퍼카·얼음판처럼 미끄러지는 게임에서 내 조작이 0.2초 이상 늦게 보이던 랙을 줄임
+    // 폰(친구·게·방해꾼 같은 시간선): 받은 위치를 (보낸 시각, x, y)로 모아 두고, 0.2초 전 시각의 위치를 앞뒤 두 위치 사이에서 계산한다.
     // 와이파이로 도착이 들쭉날쭉해도, 새 위치가 올 때마다 멈칫하지 않고 일정한 속도로 움직인다
     const B = d.buf, last = B[B.length - 1];
     if (!last || LERP.ts > last[0]) {

@@ -93,6 +93,7 @@ const SND = (function () {
   return {
     ctx, sfx: () => (ctx(), sfx), load, bgm, sting, clip, hush, unlock,
     has: src => !!buf[src],
+    dur: src => (buf[src] ? buf[src].duration : 0),
     locked: () => !ac || ac.state !== 'running',
     get on() { return on; }, get vol() { return vol; }, setOn, setVol,
     preload: names => names.forEach(n => BGM[n] && load(BGM[n].src))
