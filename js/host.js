@@ -487,6 +487,7 @@ async function startHost(code) {
     const con = ctlOn(); if (con !== host.con) { host.con = con; gear.style.display = con ? 'none' : ''; if (con) { drawer.classList.add('hidden'); if (ctlHelp.isConnected) ctlHelp.remove(); } }
     c.setTransform(1, 0, 0, 1, 0, 0); c.save(); FX.pre(c);
     if (!(P.scene === 'game' && P.gid === 'ox')) OX3D.detach();
+    for (const k in JOYDEF) if (JOYDEF[k].off && !(P.scene === 'game' && P.gid === k)) JOYDEF[k].off();   // v4.4 자기 3D 화면을 가진 게임(눈싸움)은 다른 장면에서 숨긴다
     if (P.scene === 'lobby') {
       drawClassroom(c, S, null, 1010, 1040); const n = active().length;
       txt(c, '우리 반 게임 페스티벌', 800, 150, 84, '#fff', 'center', '#1d4f3a'); txt(c, 'QR을 찍고 포춘쿠키를 깨뜨려 내 캐릭터를 뽑아요', 800, 250, 38, '#fff7c2');
@@ -533,6 +534,7 @@ async function startHost(code) {
   }
   function overlayResult(P) {
     const R = P.res; if (!R) return; const t = S.t;
+    if (JOYDEF[P.gid] && JOYDEF[P.gid].resultDraw && JOYDEF[P.gid].resultDraw(c, S, R)) return;   // v4.4 결과 표를 직접 그리는 게임(눈싸움: 팀 점수 + 개인 순위)
     c.fillStyle = 'rgba(20,14,40,.6)'; c.fillRect(0, 0, 1600, 900);
     c.save(); c.translate(800, 470); c.rotate(t * 0.2); for (let k = 0; k < 12; k++) { c.rotate(Math.PI / 6); c.fillStyle = 'rgba(255,230,120,.08)'; c.beginPath(); c.moveTo(0, 0); c.lineTo(-120, -900); c.lineTo(120, -900); c.fill(); } c.restore();
     card(c, 200, 60, 1200, 780, 40, '#fff', 8, 12);

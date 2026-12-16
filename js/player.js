@@ -289,7 +289,7 @@ async function startPlayer(code) {
   }
 
   const VIEW = { maze: 300, terr: 560, worm: 1400 }; let miniTerr = null, miniRev = -1, miniAt = 0;   // v4.0 지렁이: 720 → 1400 (폰에서 둘레가 두 배 가까이 넓게 보여 부딪히기 전에 피할 수 있게)
-  let frameErr = 0;
+  let frameErr = 0, own3 = null;   // own3: 폰 화면을 직접 그리는 게임(v4.4 눈싸움 3D)
   function frame(ms) { try { frameBody(ms); } catch (e) { console.error(e); if (!frameErr++) setTimeout(() => { throw e; }); requestAnimationFrame(frame); } }
   function frameBody(ms) {
     S.t = ms / 1000; const P = S.pub, g = GAMES[P.gid], st = S.st || {}, t = S.t; LERP.frame++; LERP.ts = st.ts || null; LERP.now = Net.now(); LERP.me = uid;
@@ -313,7 +313,11 @@ async function startPlayer(code) {
     const oxOn = P.scene === 'game' && P.gid === 'ox';
     document.body.classList.toggle('ox3', oxOn); document.body.classList.toggle('oxres', oxOn && P.ph === 'result');
     if (oxOn) oxFrame(P, st); else { OX3D.detach(); if (ox.ui) { ox.ui.root.remove(); ox.ui.rv.classList.add('hidden'); ox.rvOn = false; } }
-    joy.classList.toggle('hidden', !(play || (oxOn && P.ph !== 'result'))); jbase.classList.toggle('hidden', joy.classList.contains('hidden')); if (!joyOn() && pid != null) up({ pointerId: pid }); restBase();
+    // v4.4 JOYDEF[gid].own 이 있으면 그 게임이 폰 화면(3D·조작 단추)을 통째로 그린다. 결과 화면에서는 보통 화면으로 돌아온다
+    const J3 = P.scene === 'game' && P.ph !== 'result' && JOYDEF[P.gid] && JOYDEF[P.gid].own ? JOYDEF[P.gid].own : null;
+    if (J3 !== own3) { if (own3) own3.off(); own3 = J3; document.body.classList.toggle('own3', !!J3); }
+    if (J3) J3.frame({ root: pmid, P, st, S, uid, me, act: actN, send: q => Net.set(base + '/in/' + uid, q) });
+    joy.classList.toggle('hidden', !!J3 || !(play || (oxOn && P.ph !== 'result'))); jbase.classList.toggle('hidden', joy.classList.contains('hidden')); if (!joyOn() && pid != null) up({ pointerId: pid }); restBase();
     const ptxt = P.scene === 'game' || P.scene === 'fly' ? (g ? g.icon + ' ' + g.place : '') : P.scene === 'end' ? '🏫 교실' : '', pk = ptxt + (P.lv || '') + P.scene;
     if (place.dataset.k !== pk) { place.dataset.k = pk; place.replaceChildren(ptxt, (P.scene === 'game' || P.scene === 'fly') && P.lv ? el('span', { class: 'lvb', style: 'background:' + LVCOL[P.lv], text: LVNAME[P.lv] }) : ''); }
     let B = '', U = '', cls = '';
@@ -358,7 +362,7 @@ async function startPlayer(code) {
         const k = mw / Sim.Terr.TW; c.strokeStyle = '#ffd400'; c.strokeRect(mx + (cam.x - VIEW.terr / 2) * k, my + (cam.y - pv.height / sc / 2) * k, VIEW.terr * k, pv.height / sc * k);
         c.fillStyle = '#e63946'; c.beginPath(); c.arc(mx + cam.x * k, my + cam.y * k, 4 * dpr, 0, 7); c.fill();
       }
-    } else {
+    } else if (!J3) {
       const hatBy = { ox: 'band', red: 'gym', maze: 'explorer', terr: P.theme && THEMES[P.theme] ? THEMES[P.theme].hat : 'city' }[P.scene === 'game' || P.scene === 'fly' ? P.gid : ''] || (P.scene === 'end' ? 'party' : null);
       const s = Math.min(pv.width, pv.height) * 0.26;
       const jm = Math.hypot(jv.x, jv.y);

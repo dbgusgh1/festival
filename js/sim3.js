@@ -1,5 +1,5 @@
 /* 우리 반 게임 페스티벌 — 새 조이스틱 게임 판정(v4.0~). sim.js와 같은 방식: 그리기·통신 없이 계산만 → Node로 자동 시험
-   지금 들어 있는 게임: 16 폭탄 돌리기(Bomb) · 17 범퍼카 밀어내기(Bumper) · 18 반 전체 보스전(Boss)
+   지금 들어 있는 게임: 16 폭탄 돌리기(Bomb) · 17 범퍼카 밀어내기(Bumper) · 18 반 전체 보스전(Boss) · 21 Rock · 22 Wind · 24 Run · 25 눈싸움 깃발 빼앗기(Snow, v4.4)
    폰으로 보내는 상태는 줄여서(pack) 보낸다: 학생 id 목록(ix)은 가끔, 위치는 매번 글자 몇 개씩 → 30명이어도 폰 1대 초당 약 2KB */
 (function (root, f) {
   if (typeof module !== 'undefined' && module.exports) module.exports = f(require('./sim.js'));
@@ -738,5 +738,346 @@
     return { type, order: safe.concat(tail) };
   }
 
-  return { Bomb, unpackBomb, Bumper, unpackBumper: (v, prev) => unpackIx(v, prev, 3), Boss, unpackBoss, Rock, unpackRock, Wind, unpackWind: (v, prev) => unpackIx(v, prev, 3), Run, unpackRun, runCourse, flagCmd, flagJudge, btnRound, unpackIx, packPos, unpackPos };
+
+  /* ───────── 25. 눈싸움 깃발 빼앗기 (겨울 운동장) — v4.4 ─────────
+     학교탈출 「3인칭 눈싸움」(ref/snow-zone)의 규칙 계산을 30명 15:15 깃발 빼앗기로 옮긴 것. 단위는 m, 좌표는 x(동서)·z(남북)·y(높이).
+     빨강(0) 진지는 z=+34, 파랑(1) 진지는 z=-34. yaw 0 이면 -z 쪽을 본다(원본과 같음). 눈 벽은 굵은 선분(두께 WR)으로 계산.
+     · 상대 깃발에 닿으면 든다 → 우리 진지(깃발 받침 3m 안)까지 가져오면 +1 (우리 깃발이 진지에 있을 때만). 들고 있으면 조금 느림
+     · 눈덩이 3번 맞으면 「녹음」 → 3초 뒤 우리 진지에서 부활(탈락 없음, 부활 뒤 2초는 안 맞음). 깃발을 들고 녹으면 그 자리에 떨어지고, 우리 팀이 만지면 바로 진지로
+     · 가만히 있으면 쪼그려 0.42초마다 눈 1개(최대 5개), 우리 진지 안에서는 두 배 빨리
+     · ⭐ 큰 눈덩이(2점 + 주변 1점): 진지마다 하나, 지는 팀 진지에는 두 배 자주(10초), 이기는 팀은 30초, 같으면 20초. 우리 팀만 주움
+     · 폰 입력: {x, y}=이동(세계 방향, -1~1) · w=바라보는 방향(0~255) · h=던지기 누르는 중 · n=던진 횟수 · c=세기(0~9) · e=위아래 각(×100) · g=조준 대상(pids 번호, 없으면 -1)
+       눈덩이 길은 교실 화면이 다시 계산한다(조준 대상이 있으면 그 친구의 지금 위치로) → 맞았는지는 교실 화면이 정함
+     · 폰으로 보내는 상태: 사람마다 글자 7개, 눈덩이는 처음 3번만 출발 값(그 뒤엔 번호만), 일어난 일은 1.5초 동안 → 30명·1초 8번에 약 3~6KB
+     하: 자동 조준 13° · 중: 10° · 상: 7.5° (깃발 든 친구 빠르기 0.9 · 0.85 · 0.8배) */
+  const SN = { AX: 24, AZ: 40, G: 15, P_SPD: 5.4, P_AIM_SPD: 2.4, P_R: 0.42, WR: 0.78, H_STAND: 1.75, H_CROUCH: 1.0, CROUCH_DELAY: 0.2,
+    AMMO_MAX: 5, AMMO_RE: 3, RELOAD: 0.42, RELOAD_BASE: 0.21, CHARGE_T: 0.7, V_MIN: 11, V_MAX: 25, ELEV_BIAS: 0.11, THROW_CD: 0.3,
+    BALL_R: 0.14, BIG_R: 0.4, BIG_SPLASH: 2.4, BIG_FROM: 15, BIG_EVERY: 20, BIG_PICK: 1.3, HP: 3, IFRAME: 0.5, MELT: 3, SPAWN_INV: 2,
+    LOCK_DIST: 34, LOB_DIST: 24, FZ: 34, BASE_R: 8, CAP_R: 3, TOUCH_R: 1.4, GATE_Z: 27.2, ITEM: [4.8, 33], YAWK: Math.PI * 2 / 256, XR: 26, ZR: 42, VR: 26 };
+  SN.SPAWN = (function () { const a = []; for (let k = 0; k < 9; k++) a.push([-6 + k * 1.5, 36.6]); for (let k = 0; k < 7; k++) a.push([-5.4 + k * 1.8, 31.9]); return a; })();
+  /* 눈 벽 [x1, z1, x2, z2, 높이]: 한쪽 구석만 적고 좌우·앞뒤로 뒤집어 대칭으로 만든다(두 팀이 똑같은 맵) */
+  const SNOW_WALLS = (function () {
+    const out = [], Q = [[5, 4, 9, 5.5, 1.35], [17, 3, 17, 8, 1.8], [11, 9, 15, 9.5, 1.35], [3, 10, 3, 14.5, 1.6], [7, 14, 11, 13, 1.35], [20, 13, 20, 18, 1.8], [13, 17, 17, 18, 1.35], [4.5, 19.5, 9, 20, 1.35], [11, 24, 15.5, 23.5, 1.35], [19, 25, 19, 30, 1.8], [12, 30.5, 12, 35, 1.6],
+      [7.6, 31.2, 7.6, 37, 1.8], [2.6, 29.5, 6.2, 29.5, 1.35]];   // 마지막 두 개 = 진지(눈 요새)의 옆 벽·앞 벽. 가운데 5m가 문
+    Q.forEach(([a, b, c, d, h]) => out.push([a, b, c, d, h], [-a, b, -c, d, h], [a, -b, c, -d, h], [-a, -b, -c, -d, h]));
+    [[-2.5, 7, 2.5, 7, 1.35], [-2.2, 17, 2.2, 17, 1.5], [-3, 24.5, 3, 24.5, 1.35]].forEach(([a, b, c, d, h]) => out.push([a, b, c, d, h], [a, -b, c, -d, h]));
+    out.push([-2.5, 0, 2.5, 0, 1.5], [10, 0, 14, 0, 1.35], [-14, 0, -10, 0, 1.35]);
+    return out;
+  })();
+  const SNW = SNOW_WALLS.map((a, i) => { const dx = a[2] - a[0], dz = a[3] - a[1], L = Math.hypot(dx, dz); return { i, ax: a[0], az: a[1], bx: a[2], bz: a[3], h: a[4], dx, dz, len: L, l2: L * L, nx: -dz / L, nz: dx / L,
+    minx: Math.min(a[0], a[2]) - SN.WR - 0.5, maxx: Math.max(a[0], a[2]) + SN.WR + 0.5, minz: Math.min(a[1], a[3]) - SN.WR - 0.5, maxz: Math.max(a[1], a[3]) + SN.WR + 0.5 }; });
+  // 벽 찾기를 빠르게: 4m 칸마다 그 칸에 걸치는 벽 목록
+  const SNG = (function () { const g = {}; SNW.forEach(w => { for (let x = Math.floor(w.minx / 4); x <= Math.floor(w.maxx / 4); x++) for (let z = Math.floor(w.minz / 4); z <= Math.floor(w.maxz / 4); z++) (g[x + ',' + z] = g[x + ',' + z] || []).push(w); }); return g; })();
+  const SNE = [];
+  const snowNear = (x, z) => SNG[Math.floor(x / 4) + ',' + Math.floor(z / 4)] || SNE;
+  function snowWd(w, x, z) { let t = ((x - w.ax) * w.dx + (z - w.az) * w.dz) / w.l2; t = t < 0 ? 0 : t > 1 ? 1 : t; const px = w.ax + w.dx * t - x, pz = w.az + w.dz * t - z; return Math.sqrt(px * px + pz * pz); }
+  /* (x, y, z)가 벽 속인가(반지름 r만큼 부풀림). 벽 윗면은 가운데가 높고 가장자리가 낮다(원본과 같음) */
+  function snowInWall(x, y, z, r) {
+    const L = snowNear(x, z);
+    for (let i = 0; i < L.length; i++) { const w = L[i]; if (x < w.minx || x > w.maxx || z < w.minz || z > w.maxz) continue; const d = snowWd(w, x, z); if (d < SN.WR + r) { const k = Math.min(d, SN.WR) / SN.WR; if (y < w.h * (1 - 0.3 * k * k) + r * 0.6) return w; } }
+    return null;
+  }
+  function snowBlocked(ax, ay, az, bx, by, bz) { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), n = Math.max(2, Math.ceil(L / 0.45)); for (let i = 1; i < n; i++) { const t = i / n; if (snowInWall(ax + dx * t, ay + (by - ay) * t, az + dz * t, -0.12)) return true; } return false; }
+  function snowWalkClear(ax, az, bx, bz) { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), n = Math.max(2, Math.ceil(L / 0.5)); for (let i = 1; i <= n; i++) { const t = i / n, x = ax + dx * t, z = az + dz * t; if (Math.abs(x) > SN.AX - 0.6 || Math.abs(z) > SN.AZ - 0.6 || snowInWall(x, 0.3, z, SN.P_R * 0.9)) return false; } return true; }
+  function snowCollide(a) {
+    for (let it = 0; it < 2; it++) { const L = snowNear(a.x, a.z); for (let i = 0; i < L.length; i++) { const w = L[i]; if (a.x < w.minx || a.x > w.maxx || a.z < w.minz || a.z > w.maxz) continue; let t = ((a.x - w.ax) * w.dx + (a.z - w.az) * w.dz) / w.l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      let px = a.x - (w.ax + w.dx * t), pz = a.z - (w.az + w.dz * t), d = Math.sqrt(px * px + pz * pz); const m = SN.WR + SN.P_R; if (d < m) { if (d < 1e-4) { px = w.nx; pz = w.nz; d = 1; } a.x += px / d * (m - d); a.z += pz / d * (m - d); } } }
+    const lx = SN.AX - 0.6, lz = SN.AZ - 0.6; if (a.x < -lx) a.x = -lx; if (a.x > lx) a.x = lx; if (a.z < -lz) a.z = -lz; if (a.z > lz) a.z = lz;
+  }
+  /* 한 걸음 움직이기: 교실 화면의 판정과 폰의 「내 눈사람 바로 움직이기」가 같은 함수를 쓴다(프레임 수가 달라도 같은 결과가 나오게 지수 감쇠) */
+  function snowMove(p, mx, mz, spd, dt) { const k = 1 - Math.exp(-12 * dt); p.vx += (mx * spd - p.vx) * k; p.vz += (mz * spd - p.vz) * k; p.x += p.vx * dt; p.z += p.vz * dt; snowCollide(p); }
+  /* 포물선 풀기: s에서 t로 빠르기 v. 낮은 길(hi=false) / 높은 길(벽 너머) */
+  function snowSolve(sx, sy, sz, tx, ty, tz, v, hi) {
+    const dx = tx - sx, dz = tz - sz, d = Math.hypot(dx, dz), h = ty - sy, v2 = v * v, G = SN.G, disc = v2 * v2 - G * (G * d * d + 2 * h * v2); if (disc < 0 || d < 0.01) return null;
+    const r = Math.sqrt(disc), th = Math.atan((v2 + (hi ? r : -r)) / (G * d)), vh = v * Math.cos(th); return { vx: dx / d * vh, vz: dz / d * vh, vy: v * Math.sin(th), T: d / vh };
+  }
+  function snowArcClear(sx, sy, sz, s, skipEnd) { const dt = 0.04, n = Math.ceil(s.T / dt) - (skipEnd || 2); for (let i = 1; i <= n; i++) { const t = i * dt, y = sy + s.vy * t - 0.5 * SN.G * t * t; if (y < 0.05 || snowInWall(sx + s.vx * t, y, sz + s.vz * t, SN.BALL_R * 0.6)) return false; } return true; }
+  /* 지금 던지면 나갈 눈덩이(자동 조준 포함). 폰의 궤도 점선과 교실 화면의 판정이 같이 쓴다. tg = 조준 대상 {x, z, vx, vz, crouch} 또는 null */
+  function snowPlan(p, c, pitch, tg, lead, lobE) {
+    const v = SN.V_MIN + (SN.V_MAX - SN.V_MIN) * c, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    const sx = p.x + fx * 0.35 + rx * 0.28, sy = 1.62, sz = p.z + fz * 0.35 + rz * 0.28; let s = null, lob = false;
+    if (tg) {
+      const ty = tg.crouch ? 0.72 : 1.15; let tt = 0, px = tg.x, pz = tg.z;
+      for (let k = 0; k < 2; k++) { px = tg.x + (tg.vx || 0) * tt * lead; pz = tg.z + (tg.vz || 0) * tt * lead; s = snowSolve(sx, sy, sz, px, ty, pz, v, false); if (!s) break; tt = s.T; }
+      if (s && !snowArcClear(sx, sy, sz, s, 3)) { const s2 = snowSolve(sx, sy, sz, px + (lobE ? lobE[0] : 0), ty, pz + (lobE ? lobE[1] : 0), v, true); s = s2 && snowArcClear(sx, sy, sz, s2, 3) ? s2 : null; lob = !!s; }
+    }
+    const ok = !!s;
+    if (!s) { const el = pitch + SN.ELEV_BIAS, ch = Math.cos(el); s = { vx: fx * v * ch, vz: fz * v * ch, vy: v * Math.sin(el) }; }
+    return { sx, sy, sz, vx: s.vx, vy: s.vy, vz: s.vz, ok, lob };
+  }
+  /* 자동 조준 대상 고르기(원본 findLock): list = [{x, z, crouch, k}] 상대 팀. 화면 가운데에 가깝고 가까운 친구, 벽 뒤는 24m 안만. 돌려주는 값 {k, vis} 또는 null */
+  function snowLock(p, list, lockDeg, cur) {
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), D = 180 / Math.PI; let best = null, bv = 1e9;
+    for (let i = 0; i < list.length; i++) {
+      const T = list[i], dx = T.x - p.x, dz = T.z - p.z, d = Math.hypot(dx, dz); if (d > SN.LOCK_DIST || d < 0.5) continue;
+      const c = (dx * fx + dz * fz) / d; if (c < 0.5) continue; const ang = Math.acos(Math.min(1, c)) * D, keep = cur != null && T.k === cur;
+      if (ang > (keep ? lockDeg * 1.8 + 12 : lockDeg + Math.atan(1.3 / d) * D)) continue;
+      const ey = p.crouch ? 1.0 : 1.6, h = T.crouch ? SN.H_CROUCH : SN.H_STAND, vis = !snowBlocked(p.x, ey, p.z, T.x, h - 0.12, T.z) || !snowBlocked(p.x, ey, p.z, T.x, h * 0.6, T.z);
+      if (!vis && d > SN.LOB_DIST) continue; const sc = ang + d * 0.15 + (vis ? 0 : 4) - (keep ? 6 : 0); if (sc < bv) { bv = sc; best = { k: T.k, vis }; }
+    }
+    return best;
+  }
+  function snowHit(x, y, z, r, a) {   // 눈덩이(반지름 r)가 눈사람 a에 맞았나. 머리 위쪽은 둥글게
+    const h = a.crouch ? SN.H_CROUCH : SN.H_STAND, R = SN.P_R * 0.85 + r; if (y < -r || y > h + r * 0.5) return false;
+    const dx = x - a.x, dz = z - a.z, d2 = dx * dx + dz * dz; if (d2 > R * R) return false;
+    if (y > h - 0.25) { const hy = y - (h - 0.25); if (d2 + hy * hy * 2.2 > R * R) return false; } return true;
+  }
+  /* 가상 참가자 길 찾기: 1m 칸 지도에서 목적지까지의 걸음 수를 미리 채워 두고(목적지 칸마다 한 번), 걸음 수가 줄어드는 쪽으로 간다 */
+  const SNGW = 48, SNGH = 80; let snWalk = null, snFields = {}, snFieldN = 0;
+  function snGrid() {
+    if (snWalk) return snWalk; snWalk = new Uint8Array(SNGW * SNGH);
+    for (let cz = 0; cz < SNGH; cz++) for (let cx = 0; cx < SNGW; cx++) { const x = cx - 23.5, z = cz - 39.5; snWalk[cz * SNGW + cx] = Math.abs(x) < SN.AX - 0.7 && Math.abs(z) < SN.AZ - 0.7 && !snowInWall(x, 0.3, z, SN.P_R + 0.1) ? 1 : 0; }
+    return snWalk;
+  }
+  function snCell(x, z) {   // (x, z)에서 가장 가까운 걸을 수 있는 칸
+    const W = snGrid(), cx = clamp(Math.floor(x + 24), 0, SNGW - 1), cz = clamp(Math.floor(z + 40), 0, SNGH - 1); if (W[cz * SNGW + cx]) return cz * SNGW + cx;
+    let best = -1, bd = 1e9;
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) { const ax = cx + dx, az = cz + dz; if (ax < 0 || az < 0 || ax >= SNGW || az >= SNGH || !W[az * SNGW + ax]) continue; const d = (ax - 23.5 - x) * (ax - 23.5 - x) + (az - 39.5 - z) * (az - 39.5 - z); if (d < bd) { bd = d; best = az * SNGW + ax; } }
+    return best;
+  }
+  const SN8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  function snField(goal) {
+    let f = snFields[goal]; if (f) return f;
+    if (snFieldN++ > 500) { snFields = {}; snFieldN = 0; }
+    const W = snGrid(), q = new Int16Array(SNGW * SNGH); f = new Uint16Array(SNGW * SNGH).fill(65535); let h = 0, t = 0; f[goal] = 0; q[t++] = goal;
+    while (h < t) {
+      const c = q[h++], cx = c % SNGW, cz = (c / SNGW) | 0, d = f[c] + 1;
+      for (let k = 0; k < 8; k++) { const ax = cx + SN8[k][0], az = cz + SN8[k][1]; if (ax < 0 || az < 0 || ax >= SNGW || az >= SNGH) continue; const n = az * SNGW + ax; if (!W[n] || f[n] <= d) continue; if (k > 3 && (!W[cz * SNGW + ax] || !W[az * SNGW + cx])) continue; f[n] = d; q[t++] = n; }
+    }
+    return (snFields[goal] = f);
+  }
+  function snowStep(x, z, gx, gz) {   // 지금 자리에서 목적지 쪽으로 다음에 갈 점 [x, z]
+    const goal = snCell(gx, gz), cur = snCell(x, z); if (goal < 0 || cur < 0) return [gx, gz];
+    const f = snField(goal); let c = cur, out = [(cur % SNGW) - 23.5, ((cur / SNGW) | 0) - 39.5];
+    for (let s = 0; s < 6; s++) {
+      const cx = c % SNGW, cz = (c / SNGW) | 0; let best = -1, bd = f[c];
+      for (let k = 0; k < 8; k++) { const ax = cx + SN8[k][0], az = cz + SN8[k][1]; if (ax < 0 || az < 0 || ax >= SNGW || az >= SNGH) continue; const n = az * SNGW + ax; if (f[n] < bd && !(k > 3 && (f[cz * SNGW + ax] === 65535 || f[az * SNGW + cx] === 65535))) { bd = f[n]; best = n; } }
+      if (best < 0) break; c = best; const px = (c % SNGW) - 23.5, pz = ((c / SNGW) | 0) - 39.5;
+      if (s > 0 && !snowWalkClear(x, z, px, pz)) break; out = [px, pz];
+    }
+    return c === goal && snowWalkClear(x, z, gx, gz) ? [gx, gz] : out;
+  }
+  /* 눈덩이가 나이 t(초)일 때 있는 곳. 폰도 같은 식으로 그려서 교실 화면과 똑같은 길을 난다 */
+  function snowBallAt(b, t, o) { o = o || {}; o.x = b.x0 + b.vx * t; o.y = b.y0 + b.vy * t - 0.5 * SN.G * t * t; o.z = b.z0 + b.vz * t; return o; }
+  function snowBallDead(b, x, y, z) { return y < b.r * 0.5 || !!snowInWall(x, y, z, b.r * 0.6) || ((Math.abs(x) > SN.AX + 1.2 || Math.abs(z) > SN.AZ + 1.2) && y < 2.4); }
+  // 줄여 보내기: 2글자(0~1295)에 자리·빠르기를 담는다
+  const snQ = (v, R) => clamp(Math.round((v + R) / (2 * R) * 1295), 0, 1295), snD = (n, R) => n / 1295 * 2 * R - R;
+  const snE2 = n => { n = clamp(n | 0, 0, 1295); return (n < 36 ? '0' : '') + n.toString(36); }, snE3 = n => { const s = (((n | 0) % 46656 + 46656) % 46656).toString(36); return s.length < 3 ? ('00' + s).slice(-3) : s; };
+  const snRound = (v, R) => snD(snQ(v, R), R);
+  class Snow {
+    constructor(pids, opts) {
+      opts = opts || {};
+      this.lv = LV(opts.lv); this.r = rng(opts.seed || Date.now());
+      this.dur = opts.dur || 180; this.left = this.dur; this.t = 0;
+      this.lock = [0, 13, 10, 7.5][this.lv]; this.carryK = [0, 0.9, 0.85, 0.8][this.lv];
+      this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = ((opts.seed || 0) % 997) * 100; this.netN = 0;   // ixV: 판마다 다른 번호에서 시작(전 판의 id 목록과 섞이지 않게)
+      this.sc = [0, 0]; this.hits = [0, 0];
+      this.F = [0, 1].map(tm => ({ st: 0, x: 0, z: SN.FZ * (tm ? -1 : 1), id: null }));   // st 0 진지 · 1 누가 들고 있음(id) · 2 바닥에 떨어짐
+      this.B = []; this.bid = 0; this.it = [SN.BIG_FROM, SN.BIG_FROM];   // 큰 눈덩이가 나올 때까지 남은 시간(0 이하 = 놓여 있음)
+      this.elog = []; this.eseq = 0;
+      const tm = opts.teams || {}, order = pids.slice();
+      for (let i = order.length - 1; i > 0; i--) { const j = (this.r() * (i + 1)) | 0, x = order[i]; order[i] = order[j]; order[j] = x; }
+      order.forEach(id => this.add(id, tm[id]));
+    }
+    count(tm) { let n = 0; for (const id of this.pids) if (this.p[id].tm === tm && !this.p[id].gone) n++; return n; }
+    /* 방에서 나간(내보낸) 친구: 깃발을 떨어뜨리고, 맞지도 막지도 않게 운동장에서 뺀다 */
+    leave(id) { const p = this.p[id]; if (!p || p.gone) return; p.gone = 1; if (p.carry) { const f = this.F[1 - p.tm]; p.carry = 0; f.st = 2; f.id = null; f.x = p.x; f.z = p.z; this.ev.push({ t: 'drop', id, tm: 1 - p.tm }); this.log('d', this.pids.indexOf(id) + 1, 1 - p.tm, 0, 0); } p.melt = 1e9; p.big = 0; }
+    gauss() { return (this.r() + this.r() + this.r() - 1.5) * 1.15; }
+    add(id, tm) {   // 팀을 안 정해 주면 사람이 적은 쪽으로(인원 차 1명 이내)
+      if (this.p[id]) return;
+      if (tm !== 0 && tm !== 1) { const a = this.count(0), b = this.count(1); tm = a < b ? 0 : b < a ? 1 : (this.r() < 0.5 ? 0 : 1); }
+      const p = { tm, x: 0, z: 0, vx: 0, vz: 0, yaw: 0, hp: SN.HP, ammo: SN.AMMO_MAX, rel: 0, still: 0, crouch: 0, cd: 0, hit: 0, melt: 0, inv: 0, carry: 0, big: 0, aim: 0, tn: null, nh: 0, nc: 0, nm: 0, nt: 0, nr: 0, ai: null };
+      this.p[id] = p; this.pids.push(id); this.ixV++; this.place(p);
+    }
+    place(p) {   // 우리 진지의 빈자리(다른 친구와 가장 먼 곳)에 세운다
+      const s = p.tm ? -1 : 1, L = SN.SPAWN; let best = 0, bd = -1;
+      for (let k = 0; k < L.length; k++) { const x = L[k][0] * s, z = L[k][1] * s; let d = 400; for (const id of this.pids) { const q = this.p[id]; if (q !== p && !(q.melt > 0)) d = Math.min(d, (q.x - x) * (q.x - x) + (q.z - z) * (q.z - z)); } d += this.r() * 0.3; if (d > bd) { bd = d; best = k; } }
+      p.x = L[best][0] * s; p.z = L[best][1] * s; p.vx = p.vz = 0; p.yaw = p.tm ? Math.PI : 0; if (p.ai) p.ai.yaw = p.yaw;
+    }
+    start() { this.ph = 'play'; }
+    inBase(p) { return Math.hypot(p.x, p.z - SN.FZ * (p.tm ? -1 : 1)) < SN.BASE_R; }
+    log(k, a, b, c, n) { this.elog.push([++this.eseq, k, a, b, c | 0, n | 0, this.t]); }
+    step(dt, inputs) {
+      if (this.ph !== 'play') return;
+      this.t += dt; this.left -= dt;
+      for (const id of this.pids) this.stepP(id, this.p[id], inputs[id] || SNE, dt);
+      this.stepBalls(); this.stepFlags(); this.stepItems(dt);
+      while (this.elog.length && this.t - this.elog[0][6] > 1.5) this.elog.shift();
+      if (this.left <= 0) { this.left = 0; this.ph = 'done'; this.ev.push({ t: 'end' }); }
+    }
+    stepP(id, p, raw, dt) {
+      if (p.tn == null && raw.n != null) p.tn = raw.n;   // 처음 본 번호로는 던지지 않는다(전 게임의 번호일 수 있음)
+      if (p.melt > 0) { p.melt -= dt; if (raw.n != null) p.tn = raw.n; if (p.melt <= 0) this.respawn(id, p); return; }
+      p.cd = Math.max(0, p.cd - dt); p.hit = Math.max(0, p.hit - dt); p.inv = Math.max(0, p.inv - dt);
+      let mx = +raw.x || 0, mz = +raw.y || 0, ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; ml = 1; } if (ml < 0.15) { mx = mz = ml = 0; }
+      if (p.ai) p.yaw = p.ai.yaw; else if (raw.w != null) p.yaw = (+raw.w || 0) * SN.YAWK; else if (ml > 0) p.yaw = Math.atan2(-mx, -mz);
+      p.aim = raw.h ? 1 : 0;
+      snowMove(p, mx, mz, (p.aim ? SN.P_AIM_SPD : SN.P_SPD) * (p.carry ? this.carryK : 1), dt);
+      if (raw.n != null && raw.n !== p.tn) { p.tn = raw.n; this.throwBy(id, p, clamp((+raw.c || 0) / 9, 0, 1), clamp((+raw.e || 0) / 100, -0.6, 0.6), raw.g); }
+      // 가만히 있으면 쪼그려 앉아 눈을 줍는다
+      if (ml > 0 || p.aim || p.cd > 0) { p.still = 0; p.crouch = 0; p.rel = 0; }
+      else { p.still += dt; if (p.still > SN.CROUCH_DELAY) { p.crouch = 1; if (p.ammo < SN.AMMO_MAX) { p.rel += dt; const need = this.inBase(p) ? SN.RELOAD_BASE : SN.RELOAD; if (p.rel >= need) { p.rel -= need; p.ammo++; } } else p.rel = 0; } }
+    }
+    throwBy(id, p, c, pitch, g) {
+      if (p.ammo <= 0 || p.cd > 0) return false;
+      let tg = null; const q = g != null && g >= 0 ? this.p[this.pids[g | 0]] : null;
+      if (q && q.tm !== p.tm && !(q.melt > 0)) {   // 조준 대상은 정말 앞쪽에 있을 때만 믿는다
+        const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
+        if (d > 0.5 && d < SN.LOCK_DIST + 4 && (dx * -Math.sin(p.yaw) + dz * -Math.cos(p.yaw)) / d > Math.cos((this.lock * 1.8 + 22) * Math.PI / 180)) tg = q;
+      }
+      this.spawn(id, p, snowPlan(p, c, pitch, tg, 0.6, tg ? [this.gauss() * 0.4, this.gauss() * 0.4] : null)); return true;
+    }
+    spawn(id, p, s) {
+      const big = !!p.big; p.big = 0; p.ammo--; p.cd = SN.THROW_CD; p.nt++; p.still = 0; p.crouch = 0;
+      // 폰에 보내는 값(2글자)과 똑같이 맞춰 둔다 → 교실 화면과 폰의 눈덩이가 같은 길을 난다
+      const b = { n: ++this.bid, own: id, tm: p.tm, x0: snRound(s.sx, SN.XR), y0: s.sy, z0: snRound(s.sz, SN.ZR), vx: snRound(s.vx, SN.VR), vy: snRound(s.vy, SN.VR), vz: snRound(s.vz, SN.VR), t0: Math.round(this.t * 50) / 50, r: big ? SN.BIG_R : SN.BALL_R, big, age: 0, sq: (p.tn | 0) & 1023, sent: 0 };
+      this.B.push(b); this.ev.push({ t: 'throw', id, big }); return b;
+    }
+    stepBalls() {
+      const o = {};
+      for (let k = this.B.length - 1; k >= 0; k--) {
+        const b = this.B[k], a0 = b.age, a1 = Math.max(a0, this.t - b.t0), sp = Math.hypot(b.vx, b.vz) + Math.abs(b.vy - SN.G * a1), n = Math.max(1, Math.ceil(sp * (a1 - a0) / 0.3)); let dead = a1 > 6;
+        for (let i = 1; i <= n && !dead; i++) { snowBallAt(b, a0 + (a1 - a0) * i / n, o); dead = this.ballAt(b, o.x, o.y, o.z); }
+        b.age = a1; if (dead) this.B.splice(k, 1);
+      }
+    }
+    ballAt(b, x, y, z) {
+      for (let i = 0; i < this.pids.length; i++) {   // 같은 팀은 그냥 지나간다
+        const id = this.pids[i], q = this.p[id]; if (q.tm === b.tm || q.melt > 0) continue;
+        if (snowHit(x, y, z, b.r, q)) { this.damage(id, i, q, b, b.big ? 2 : 1, x, z); if (b.big) this.splash(b, x, z, id); return true; }
+      }
+      if (snowBallDead(b, x, y, z)) { if (b.big) { this.splash(b, x, z, null); this.log('B', 0, 0, 0, b.n); } return true; }
+      return false;
+    }
+    damage(id, vi, q, b, n, x, z) {
+      const si = this.pids.indexOf(b.own), sh = this.p[b.own];
+      if (q.inv > 0 || q.hit > 0) { this.log('k', vi + 1, si + 1, 0, b.n); return; }   // 방금 부활했거나 방금 맞음: 막힘
+      q.hp = Math.max(0, q.hp - n); q.hit = SN.IFRAME; if (sh) sh.nh++; this.hits[b.tm]++;
+      this.ev.push({ t: 'hit', id: b.own, to: id, big: b.big, hp: q.hp, x: q.x, z: q.z });
+      this.log('h', vi + 1, si + 1, q.hp + (b.big ? 10 : 0), b.n);
+      if (q.hp <= 0) this.meltP(id, vi, q, b.own, si);
+    }
+    splash(b, x, z, skip) {
+      for (let i = 0; i < this.pids.length; i++) { const id = this.pids[i], q = this.p[id]; if (id === skip || q.tm === b.tm || q.melt > 0) continue; if ((q.x - x) * (q.x - x) + (q.z - z) * (q.z - z) < SN.BIG_SPLASH * SN.BIG_SPLASH) this.damage(id, i, q, b, 1, x, z); }
+    }
+    meltP(id, vi, q, by, si) {
+      q.hp = 0; q.melt = SN.MELT; q.nm++; q.crouch = 0; q.vx = q.vz = 0; q.big = 0; q.aim = 0;
+      if (q.carry) { const f = this.F[1 - q.tm]; q.carry = 0; f.st = 2; f.id = null; f.x = q.x; f.z = q.z; this.ev.push({ t: 'drop', id, tm: 1 - q.tm }); this.log('d', vi + 1, 1 - q.tm, 0, 0); }
+      this.ev.push({ t: 'melt', id, by }); this.log('m', vi + 1, si + 1, 0, 0);
+    }
+    respawn(id, p) { p.melt = 0; p.hp = SN.HP; p.ammo = Math.max(p.ammo, SN.AMMO_RE); p.inv = SN.SPAWN_INV; p.hit = 0; p.still = 0; p.rel = 0; this.place(p); this.ev.push({ t: 'spawn', id }); this.log('s', this.pids.indexOf(id) + 1, 0, 0, 0); }
+    stepFlags() {
+      for (let tm = 0; tm < 2; tm++) {
+        const f = this.F[tm], home = SN.FZ * (tm ? -1 : 1);
+        if (f.st === 1) {
+          const c = this.p[f.id], ci = this.pids.indexOf(f.id);
+          if (!c || c.melt > 0 || !c.carry) { f.st = 2; f.id = null; if (c) c.carry = 0; continue; }
+          f.x = c.x; f.z = c.z;
+          if (Math.hypot(c.x, c.z - SN.FZ * (c.tm ? -1 : 1)) < SN.CAP_R) {
+            if (this.F[c.tm].st === 0) { this.sc[c.tm]++; c.nc++; c.carry = 0; f.st = 0; f.id = null; f.x = 0; f.z = home; this.ev.push({ t: 'cap', id: f.id || this.pids[ci], tm: c.tm }); this.log('c', ci + 1, c.tm, 0, 0); }
+            else if (!(c.warn > this.t)) { c.warn = this.t + 4; this.ev.push({ t: 'wait', id: this.pids[ci] }); this.log('w', ci + 1, 0, 0, 0); }   // 우리 깃발이 없으면 점수가 안 됨
+          }
+          continue;
+        }
+        for (let i = 0; i < this.pids.length; i++) {
+          const id = this.pids[i], q = this.p[id]; if (q.melt > 0 || Math.hypot(q.x - f.x, q.z - f.z) > SN.TOUCH_R) continue;
+          if (q.tm !== tm) { if (!q.carry) { f.st = 1; f.id = id; q.carry = 1; this.ev.push({ t: 'pick', id, tm }); this.log('p', i + 1, tm, 0, 0); break; } }
+          else if (f.st === 2) { f.st = 0; f.x = 0; f.z = home; q.nr++; this.ev.push({ t: 'ret', id, tm }); this.log('r', i + 1, tm, 0, 0); break; }
+        }
+      }
+    }
+    stepItems(dt) {   // ⭐ 큰 눈덩이: 지는 팀 진지에는 두 배 자주
+      for (let tm = 0; tm < 2; tm++) {
+        const s = tm ? -1 : 1, x = SN.ITEM[0] * s, z = SN.ITEM[1] * s;
+        if (this.it[tm] > 0) { const d = this.sc[tm] - this.sc[1 - tm]; this.it[tm] -= dt * (d < 0 ? 2 : d > 0 ? 2 / 3 : 1); if (this.it[tm] <= 0) { this.it[tm] = 0; this.ev.push({ t: 'big', tm }); } continue; }
+        for (let i = 0; i < this.pids.length; i++) { const id = this.pids[i], q = this.p[id]; if (q.tm !== tm || q.melt > 0 || q.big || Math.hypot(q.x - x, q.z - z) > SN.BIG_PICK) continue; q.big = 1; if (q.ammo < 1) q.ammo = 1; this.it[tm] = SN.BIG_EVERY; this.ev.push({ t: 'bigpick', id }); this.log('g', i + 1, tm, 0, 0); break; }
+      }
+    }
+    takeEvents() { const e = this.ev; this.ev = []; return e; }
+    winner() { const s = this.sc, h = this.hits; return s[0] > s[1] ? 0 : s[1] > s[0] ? 1 : h[0] > h[1] ? 0 : h[1] > h[0] ? 1 : -1; }   // 점수 → 같으면 맞힌 횟수 → 그래도 같으면 무승부(-1)
+    ranking() { return rankBy(this.pids.map(id => { const q = this.p[id]; return { id, tm: q.tm, caps: q.nc, hits: q.nh, melts: q.nm, rets: q.nr, v: q.nc * 1000 + q.nh }; }), o => o.v, true); }
+    flags(q) { return (q.crouch ? 1 : 0) | (q.melt > 0 ? 2 : 0) | (q.carry ? 4 : 0) | (q.inv > 0 ? 8 : 0) | (q.big ? 16 : 0); }
+    common() { return { t: +this.t.toFixed(2), sc: this.sc.slice(), dur: this.dur, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph, it: [this.it[0] <= 0 ? 1 : 0, this.it[1] <= 0 ? 1 : 0] }; }
+    /* 교실 화면이 그릴 때 쓰는 상태(줄이지 않음). 폰이 풀어 쓴 모양(unpackSnow)과 같다 */
+    snap() {
+      const p = {}; for (const id of this.pids) { const q = this.p[id]; p[id] = [q.x, q.z, q.yaw, this.flags(q), q.hp, q.ammo, q.tm]; }
+      return Object.assign({ p, ix: this.pids.join(','), F: this.F.map(f => ({ st: f.st, x: f.x, z: f.z, id: f.id })), B: this.B.slice(), full: 1, es: this.eseq, hits: this.hits.slice(), win: this.ph === 'done' ? this.winner() : null,
+        E: this.elog.map(e => ({ q: e[0], k: e[1], a: e[1] === 'd' || 'hkmpcrswg'.indexOf(e[1]) >= 0 ? this.pids[e[2] - 1] : e[2], b: 'hkm'.indexOf(e[1]) >= 0 ? this.pids[e[3] - 1] : e[3], c: e[4], n: e[5] })) }, this.common());
+    }
+    netSnap() {
+      this.netN++;
+      let pp = ''; for (const id of this.pids) { const q = this.p[id]; pp += snE2(snQ(q.x, SN.XR)) + snE2(snQ(q.z, SN.ZR)) + C36(Math.round((((q.yaw % 6.2832) + 6.2832) % 6.2832) / 6.2832 * 36) % 36) + C36(this.flags(q)) + C36(q.hp * 6 + q.ammo); }
+      let f = ''; for (const g of this.F) f += g.st + snE2(snQ(g.x, SN.XR)) + snE2(snQ(g.z, SN.ZR)) + snE2(g.id ? this.pids.indexOf(g.id) + 1 : 0);
+      let nb = '', al = '';
+      for (const b of this.B) {   // 눈덩이: 처음 3번만 출발 값을 다 보내고, 그 뒤에는 날고 있는 번호만
+        al += snE3(b.n);
+        if (b.sent < 3) { b.sent++; nb += snE3(b.n) + snE2(this.pids.indexOf(b.own) + 1) + snE2(snQ(b.x0, SN.XR)) + snE2(snQ(b.z0, SN.ZR)) + snE2(snQ(b.vx, SN.VR)) + snE2(snQ(b.vy, SN.VR)) + snE2(snQ(b.vz, SN.VR)) + snE3(Math.round(b.t0 * 50)) + C36((b.big ? 1 : 0) | (b.tm ? 2 : 0)) + snE2(b.sq); }
+      }
+      let e = ''; for (const v of this.elog) e += snE3(v[0]) + v[1] + snE2(v[2]) + snE2(v[3]) + C36(v[4]) + snE3(v[5]);
+      const c = this.common(), o = { pp, iv: this.ixV, t: c.t, sc: c.sc, ph: c.ph, it: c.it[0] + '' + c.it[1], f, al, es: this.eseq };
+      if (nb) o.nb = nb; if (e) o.e = e;
+      if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); o.tm = this.pids.map(id => this.p[id].tm).join(''); o.dur = this.dur; o.hits = this.hits.slice(); }
+      return o;
+    }
+    /* ── 가상 참가자: 깃발 쪽으로 가기 · 가까운 적에게 던지기 · 눈이 떨어지면 쪼그려 줍기 ── */
+    botInput(id, dt) {
+      const p = this.p[id]; if (!p) return { x: 0, y: 0 };
+      const a = p.ai || (p.ai = { yaw: p.yaw, role: [0, 0, 1, 2, 0, 1, 2, 0][this.count(p.tm) + this.pids.indexOf(id) & 7], t: this.r() * 0.3, mx: 0, mz: 0, th: 1 + this.r() * 2, side: this.r() < 0.5 ? -1 : 1, lane: (this.r() * 2 - 1) * 17, rest: 0, px: null, pz: 0 });
+      if (p.melt > 0 || this.ph !== 'play') { a.mx = a.mz = 0; a.px = null; return { x: 0, y: 0 }; }
+      a.t -= dt; a.th -= dt;
+      if (a.t <= 0) { a.t = 0.2 + this.r() * 0.1; this.botThink(id, p, a); }
+      return { x: a.mx, y: a.mz };
+    }
+    botThink(id, p, a) {
+      const me = p.tm, s = me ? -1 : 1, ef = this.F[1 - me], of = this.F[me], home = SN.FZ * s, r = this.r;
+      let near = null, nd = 1e9;
+      for (const qid of this.pids) { const q = this.p[qid]; if (q.tm === me || q.melt > 0) continue; const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < nd) { nd = d; near = q; } }
+      // 눈이 떨어지면 잠깐 멈춰 줍는다(깃발을 들었으면 그냥 달린다)
+      if (a.rest > 0) { a.rest -= 0.25; if (p.ammo >= SN.AMMO_MAX || (nd < 5 && p.ammo > 1)) a.rest = 0; }
+      else if (!p.carry && (p.ammo === 0 || (p.ammo <= 1 && nd > 14))) a.rest = 2.2;
+      let gx, gz;
+      if (p.carry) { gx = 0; gz = home; }
+      else if (of.st === 2 && Math.hypot(of.x - p.x, of.z - p.z) < 24) { gx = of.x; gz = of.z; }
+      else if (of.st === 1 && (a.role !== 0 || Math.hypot(of.x - p.x, of.z - p.z) < 14)) { gx = of.x; gz = of.z; }
+      else if (a.role === 0) { if (ef.st === 1) { gx = ef.x + a.side * 2.5; gz = ef.z - s * 2; } else if (ef.st === 0 && Math.abs(p.z - ef.z) > 16) { gx = a.lane; gz = ef.z + s * 15; } else { gx = ef.x; gz = ef.z; } }
+      else if (a.role === 1) { if (a.px == null || Math.hypot(a.px - p.x, a.pz - p.z) < 1.5 || r() < 0.04) { a.px = (r() * 2 - 1) * 9; a.pz = home - s * (4 + r() * 9); } gx = a.px; gz = a.pz; }
+      else { if (a.px == null || Math.hypot(a.px - p.x, a.pz - p.z) < 2 || r() < 0.03) { a.px = (r() * 2 - 1) * 18; a.pz = (r() * 2 - 1) * 14 - s * 2; } gx = a.px; gz = a.pz; }
+      let dx = gx - p.x, dz = gz - p.z; const d = Math.hypot(dx, dz);
+      if (a.rest > 0 || d < 0.5) { a.mx = a.mz = 0; }
+      else {
+        if (d < 2.6 && snowWalkClear(p.x, p.z, gx, gz)) { dx /= d; dz /= d; }
+        else { const w = snowStep(p.x, p.z, gx, gz), m = Math.hypot(w[0] - p.x, w[1] - p.z) || 1; dx = (w[0] - p.x) / m; dz = (w[1] - p.z) / m; }   // 벽을 돌아가는 길(칸 지도)
+        a.mx = dx; a.mz = dz; a.yaw = Math.atan2(-dx, -dz);
+      }
+      // 던지기: 보이는 적, 또는 가까우면 벽 너머로
+      if (near && a.th <= 0 && p.ammo > 0 && p.cd <= 0 && nd < 17) {
+        const vis = !snowBlocked(p.x, 1.6, p.z, near.x, near.crouch ? 0.9 : 1.6, near.z);
+        if (vis || nd < 11) {
+          const err = 1.25 + nd * 0.16, tg = { x: near.x + this.gauss() * err, z: near.z + this.gauss() * err, vx: near.vx, vz: near.vz, crouch: near.crouch };
+          p.yaw = a.yaw = Math.atan2(-(near.x - p.x), -(near.z - p.z));
+          this.spawn(id, p, snowPlan(p, clamp((nd - 2) / 15, 0.25, 1), 0.08, tg, 0.5, null)); a.th = 2.4 + r() * 3;
+        }
+      }
+    }
+  }
+  Snow.C = SN; Snow.WALLS = SNOW_WALLS; Snow.W = SNW;
+  Snow.inWall = snowInWall; Snow.blocked = snowBlocked; Snow.collide = snowCollide; Snow.move = snowMove; Snow.solve = snowSolve; Snow.plan = snowPlan; Snow.lockOn = snowLock; Snow.hit = snowHit; Snow.ballAt = snowBallAt; Snow.ballDead = snowBallDead; Snow.walkClear = snowWalkClear; Snow.pathStep = snowStep;
+  /* 폰이 받은 줄인 상태 풀기. p[id] = [x, z, yaw, 상태 비트(1 쪼그림 · 2 녹음 · 4 깃발 · 8 부활 직후 · 16 큰 눈덩이), 체력, 눈 개수, 팀] */
+  function unpackSnow(v, prev) {
+    if (!v || typeof v !== 'object' || typeof v.pp !== 'string') return v;
+    const same = prev && prev.iv === v.iv, ix = v.ix ? v.ix.split(',') : same ? prev.ixA : null, tm = v.tm || (same ? prev.tm : null);
+    if (!ix || !tm) return Object.assign({}, v, { p: {}, ixA: null, wait: 1 });
+    const p = {}, P2 = (s, o) => parseInt(s.substr(o, 2), 36), P3 = (s, o) => parseInt(s.substr(o, 3), 36), who = n => (n > 0 ? ix[n - 1] : null);
+    for (let i = 0; i < ix.length; i++) { const o = i * 7; if (o + 7 > v.pp.length) break; const hm = parseInt(v.pp[o + 6], 36); p[ix[i]] = [snD(P2(v.pp, o), SN.XR), snD(P2(v.pp, o + 2), SN.ZR), parseInt(v.pp[o + 4], 36) / 36 * 6.2832, parseInt(v.pp[o + 5], 36), (hm / 6) | 0, hm % 6, +tm[i] || 0]; }
+    const F = []; for (let k = 0; k < 2; k++) { const o = k * 7, s = v.f || ''; F.push(s.length >= o + 7 ? { st: +s[o], x: snD(P2(s, o + 1), SN.XR), z: snD(P2(s, o + 3), SN.ZR), id: who(P2(s, o + 5)) } : { st: 0, x: 0, z: SN.FZ * (k ? -1 : 1), id: null }); }
+    const B = [], nb = v.nb || '';
+    for (let o = 0; o + 22 <= nb.length; o += 22) { const fl = parseInt(nb[o + 18], 36); B.push({ n: P3(nb, o), own: who(P2(nb, o + 3)), tm: fl & 2 ? 1 : 0, x0: snD(P2(nb, o + 5), SN.XR), y0: 1.62, z0: snD(P2(nb, o + 7), SN.ZR), vx: snD(P2(nb, o + 9), SN.VR), vy: snD(P2(nb, o + 11), SN.VR), vz: snD(P2(nb, o + 13), SN.VR), t0: P3(nb, o + 15) / 50, big: !!(fl & 1), r: fl & 1 ? SN.BIG_R : SN.BALL_R, sq: P2(nb, o + 19) }); }
+    const al = {}, as = v.al || ''; for (let o = 0; o + 3 <= as.length; o += 3) al[P3(as, o)] = 1;
+    const E = [], es = v.e || '';
+    for (let o = 0; o + 12 <= es.length; o += 12) { const k = es[o + 3], a = P2(es, o + 4), b = P2(es, o + 6); E.push({ q: P3(es, o), k, a: 'hkmpcrswgd'.indexOf(k) >= 0 ? who(a) : a, b: 'hkm'.indexOf(k) >= 0 ? who(b) : b, c: parseInt(es[o + 8], 36), n: P3(es, o + 9) }); }
+    const dur = v.dur || (prev && prev.dur) || 180;
+    return { p, ixA: ix, tm, iv: v.iv, F, B, al, E, es: v.es || 0, t: v.t || 0, ts: v.ts, sc: v.sc || [0, 0], hits: v.hits || (prev && prev.hits) || [0, 0], ph: v.ph, dur, left: Math.max(0, dur - (v.t || 0)), it: [v.it && v.it[0] === '1' ? 1 : 0, v.it && v.it[1] === '1' ? 1 : 0] };
+  }
+
+  return { Snow, unpackSnow, Bomb, unpackBomb, Bumper, unpackBumper: (v, prev) => unpackIx(v, prev, 3), Boss, unpackBoss, Rock, unpackRock, Wind, unpackWind: (v, prev) => unpackIx(v, prev, 3), Run, unpackRun, runCourse, flagCmd, flagJudge, btnRound, unpackIx, packPos, unpackPos };
 });

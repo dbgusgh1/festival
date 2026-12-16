@@ -2,7 +2,7 @@
    - 전광판(교실 화면)에는 버튼·정답이 보이지 않게, 진행은 조종판 창이나 선생님 폰에서 한다.
    - 조종판이 연결되어 있으면 전광판의 ⚙ 서랍은 숨고, 정답 고르기 같은 비밀 정보도 서랍에 그리지 않는다. */
 function buildControl(root, ctx) {
-  const o = { practice: false, src: 'default', n: 0, auto: true, theme: '', collide: true, nteams: 4, mode: 'race', k: 3, spots: 0, lv: 2, time: 0, rev: 1, tight: 0 };
+  const o = { practice: false, src: 'default', n: 0, auto: true, theme: '', collide: true, nteams: 4, mode: 'race', k: 3, spots: 0, lv: 2, time: 0, rev: 1, tight: 0, snowdur: 0 };
   const send = ctx.send, S = ctx.S;
   const btn = (t, fn, cls) => el('button', { class: 'b ' + (cls || ''), text: t, onclick: fn });
   const h = t => el('h3', { text: t });
@@ -45,6 +45,7 @@ function buildControl(root, ctx) {
       lab('미로 모양', sel('tight', [[0, '보통 (돌아가는 길 있음)'], [1, '꽉 막힌 미로 (막다른 길만)']])),
       lab('땅따먹기 맵', sel('theme', [['', '무작위'], ['city', '흑백 도시'], ['desert', '사막'], ['sea', '바닷속'], ['night', '밤하늘']])),
       lab('지렁이 충돌', sel('collide', [['true', '켜기'], ['false', '끄기']])),
+      lab('눈싸움 한 판', sel('snowdur', [[0, '기본 3분'], [120, '2분'], [180, '3분'], [300, '5분']])),
       lab('틀린 곳', sel('spots', [[0, '난이도대로'], [3, '3곳'], [5, '5곳'], [7, '7곳']])),
       lab('구슬 경주', sel('mode', [['race', '경주 모드'], ['lottery', '행운 추첨']])), lab('당첨 인원', kIn)])]);
 
