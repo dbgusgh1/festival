@@ -605,7 +605,7 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
   }
   function toast(s) { const e = PH.u.toast; e.textContent = s; e.className = ''; void e.offsetWidth; e.className = 'on'; clearTimeout(toast.h); toast.h = setTimeout(() => (e.className = ''), 2600); }
   function pop(s, cls) { const e = PH.u.pop; e.textContent = s; e.className = ''; void e.offsetWidth; e.className = 'on ' + (cls || ''); }
-  function splat() { const box = PH.u.splat; for (let i = 0; i < 4; i++) { const e = document.createElement('i'), s = 22 + Math.random() * 30; e.style.cssText = `left:${Math.random() * 80}%;top:${Math.random() * 70}%;width:${s}vmin;height:${s * (0.7 + Math.random() * 0.5)}vmin`; box.append(e); setTimeout(() => e.remove(), 1900); } PH.u.vig.className = ''; void PH.u.vig.offsetWidth; PH.u.vig.className = 'on'; }
+  function splat() { const box = PH.u.splat; for (let i = 0; i < 3; i++) { const e = document.createElement('i'), s = 12 + Math.random() * 12, ed = Math.random() < 0.5; e.style.cssText = `left:${ed ? (Math.random() < 0.5 ? -4 : 82) + Math.random() * 10 : Math.random() * 90}%;top:${ed ? Math.random() * 75 : (Math.random() < 0.5 ? 8 : 62) + Math.random() * 12}%;width:${s}vmin;height:${s * (0.7 + Math.random() * 0.5)}vmin`; box.append(e); setTimeout(() => e.remove(), 1900); } PH.u.vig.className = ''; void PH.u.vig.offsetWidth; PH.u.vig.className = 'on'; }
   const vib = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { } };
   /* 일어난 일 → 폰의 짧은 글자·진동 */
   function phoneEvents(o, st) {
@@ -634,7 +634,7 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
     }
     PH.qw = Q.w; const bad = Q.w > 0; u.qa.classList.toggle('lock', bad || !!PH.ans);
     for (let i = 0; i < u.qa.children.length; i++) { const b = u.qa.children[i].classList; b.toggle('no', bad && !!PH.ans && PH.ans.a === i && i !== o.ans); b.toggle('yes', bad && i === o.ans); }
-    const okNow = PH.okAt && performance.now() - PH.okAt < 1100; u.qs.className = 'qs ' + (bad ? 'bad' : okNow ? 'ok' : ''); setTxt(u.qs, bad ? '아쉬워요! ' + Math.ceil(Q.w) + '초 쉬고 다음 문제' : PH.ans ? '확인하는 중…' : okNow ? '정답이에요!' : '알맞은 답을 눌러요');
+    const okNow = PH.okAt && performance.now() - PH.okAt < 1100; u.qs.className = 'qs ' + (bad ? 'bad' : okNow ? 'ok' : ''); setTxt(u.qs, bad ? '정답: ' + o.a[o.ans] + ' · ' + Math.ceil(Q.w) + '초 뒤 다음 문제' : PH.ans ? '확인하는 중…' : okNow ? '정답이에요!' : '알맞은 답을 눌러요');
   }
   function phoneOff() {
     if (!PH.on) return; PH.on = false; if (PH.relAll) PH.relAll(); PH.m = null; PH.key = ''; PH.lastQ = null; PH.pred2.length = 0; PH.tips.length = 0; PH.stopped = false; if (PH.u) hideTip();
@@ -742,13 +742,14 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
     tipsOf(now, playing, Z, ghost, false, grip); waitBox(u, P, T);
   }
   function hudTop(u, st, dur, playing, now) {   // 위쪽: 팀 킬 수 + 남은 시간
-    const sc = st.sc || [0, 0], left = st.left != null ? st.left : Math.max(0, dur - (st.t || 0)), s = Math.ceil(left);
-    setTxt(u.sc[0], '빨강 ' + (sc[0] || 0) + '킬'); setTxt(u.sc[1], (sc[1] || 0) + '킬 파랑'); setTxt(u.time, Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2)); u.time.classList.toggle('warn', s <= 10 && playing);
+    const sc = st.sc || [0, 0], left = st.left != null ? st.left : Math.max(0, dur - (st.t || 0)), s = Math.ceil(left); PH.x2 = playing && dur >= 180 && left <= C.DBL; u.time.classList.toggle('x2', PH.x2);
+    setTxt(u.sc[0], '빨강 ' + (sc[0] || 0) + '킬'); setTxt(u.sc[1], (sc[1] || 0) + '킬 파랑'); setTxt(u.time, (PH.x2 ? '🔥' : '') + Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2)); u.time.classList.toggle('warn', s <= 10 && playing);
   }
   function tipsOf(now, playing, Z, ghost, quiz, grip) {   // 중요한 순간의 안내
     if (playing) {
       if (!ghost && !quiz) { const tch = 'ontouchstart' in window || navigator.maxTouchPoints > 0; tip('start', '눈 2번 맞으면 탈락! 많이 맞힌 팀이 이겨요'); tip('move', tch ? '왼쪽 밀기 = 이동 · 오른쪽 밀기 = 둘러보기 · 던지기 꾹 = 멀리' : 'WASD 이동 · 마우스 끌기 = 둘러보기 · 스페이스 꾹 = 던지기'); tip('snow', '가만히 있으면 앉아서 눈을 주워요 (최대 5개)'); }
       if (quiz) tip('quiz', '퀴즈 5개를 맞히면 부활해요', true);
+      if (PH.x2) { if (!PH.seen.x2) vib([80, 50, 80]); tip('x2', '🔥 마지막 1분! 지금부터 킬 점수가 2배예요', true); }
       if (ghost) tip('ghost', '유령이 됐어요! 상대 팀 몸에 5초 붙으면 커져서 맞히기 쉬워져요', true);
       if (grip) tip('grip', '유령이 붙었어요! 도망가요', true);
       if (Z.next != null && Z.next <= C.ZONE_WARN && Z.next > 6 && !PH.seen['z' + Z.to]) { tip('z' + Z.to, '10초 뒤 눈보라가 몰려와요! 빨간 선 안쪽으로 가요', true); vib([60, 60, 60]); }
@@ -817,6 +818,8 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
       if (P.ph !== 'intro') txt(c, '맞힘 ' + ((st.hits || [0, 0])[tm] || 0), tm ? x + 222 : x + 78, 98, 20, '#fff');
       if (P.ph === 'play') [nq[tm] ? '💡 퀴즈 푸는 중 ' + nq[tm] + '명' : '', ng[tm] ? '👻 유령 ' + ng[tm] + '명' : ''].filter(Boolean).forEach((w, i) => pill(c, w, tm ? x + 300 : x, 148 + i * 40, 22, '#fff', '#222', tm ? 'right' : 'left'));
     });
+    if (P.ph === 'play' && st.ph !== 'done' && st.wp) pill(c, `👻 ${st.wp[0] > 1 ? '두 팀 모두' : TEAMC[st.wp[0]].name + ' 팀이 모두'} 유령! ${Math.max(1, st.wp[1])}초 뒤 끝나요`, 800, 290, 40, '#5b4b8a', '#fff', 'center');
+    else if (P.ph === 'play' && st.ph !== 'done' && st.x2) pill(c, '🔥 마지막 1분! 킬 2배', 800, 290, 36, '#ff8a00', '#fff', 'center');
     if (P.ph === 'play' && st.ph !== 'done') {   // 눈보라 예고
       const Z = SNOW.zone(clamp(st.t || 0, 0, dur), dur), mv = Z.n > 0 && (st.t || 0) - Z.n * C.ZONE_EVERY < C.ZONE_MOVE;
       if (Z.to > Z.n || mv) pill(c, mv ? '🌨 눈보라가 몰려온다! 안으로!' : '🌨 ' + Math.max(1, Math.ceil(Z.next)) + '초 뒤 눈보라가 몰려와요!', 800, 226, 40, mv ? '#e63946' : '#fff', mv ? '#fff' : '#c62f2f', 'center');
@@ -835,8 +838,23 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
     TV.feed.forEach((f, k) => { const age = (now - f.t) / 1000; if (age > 5) return; c.save(); c.globalAlpha = clamp(5 - age, 0, 1); pill(c, f.s, 1570, 800 - (TV.feed.length - 1 - k) * 46, 26, TEAMC[f.tm | 0].hex, '#fff', 'right'); c.restore(); });
     if (st.ph === 'done' && P.ph === 'play') txt(c, '끝!', 800, 450, 200, '#fff', 'center', INK);
   }
+  /* 결과 뒤: 오늘 가장 많이 틀린 문제 3개를 함께 풀어 본다. 점수판 12초 → 문제 18초(문제마다 6초, 4초 뒤 정답) 를 돌아가며 */
+  function reviewDraw(c, S, R, k) {
+    const bank = window.SNOW_QUIZ || [], bad = R.bad || [], i = Math.min(bad.length - 1, Math.floor(k / 6)), o = bank[bad[i].i], kk = k - i * 6; if (!o) return false;
+    c.fillStyle = 'rgba(20,14,40,.7)'; c.fillRect(0, 0, 1600, 900); card(c, 150, 60, 1300, 780, 40, '#fff', 8, 12);
+    rr(c, 430, 34, 740, 76, 38, '#3d8bff', INK, 6); txt(c, `💡 오늘 많이 틀린 문제 ${i + 1} / ${bad.length}`, 800, 72, 40, '#fff', 'center', 'rgba(0,0,0,.35)');
+    pill(c, `${o.c} · ${bad[i].n}번 틀렸어요`, 800, 160, 26, '#eef3ff', '#3d5a99', 'center');
+    txt(c, o.q, 800, 250, o.q.length > 24 ? 50 : 60, '#222', 'center');
+    const show = kk >= 4, n = o.a.length;
+    o.a.forEach((a, j) => { const col = n === 2 ? j : j % 2, row = n === 2 ? 0 : (j / 2) | 0, x = (n === 2 ? 330 : 250) + col * (n === 2 ? 520 : 560), y = 340 + row * 190, ok = j === o.ans;
+      rr(c, x, y, n === 2 ? 420 : 540, 160, 30, show ? (ok ? '#2bb673' : '#eceff4') : '#f6f7fb', show && ok ? '#1c8a55' : '#d5dbe6', 5);
+      txt(c, (show && ok ? '✔ ' : '') + a, x + (n === 2 ? 210 : 270), y + 80, a.length > 12 ? 36 : 44, show ? (ok ? '#fff' : '#9aa3b2') : '#222', 'center'); });
+    txt(c, show ? '정답을 확인해요! 👏' : '정답은 무엇일까요? 다 같이 외쳐 봐요! ' + Math.max(1, Math.ceil(4 - kk)), 800, 790, 32, show ? '#1c8a55' : '#555', 'center');
+    return true;
+  }
   function resultDraw(c, S, R) {
-    if (!R || R.type !== 'snow') return false; const t = S.t, nm = id => (S.players[id] ? nameOf(S.players[id]) : '친구');
+    if (!R || R.type !== 'snow') return false;
+    if ((R.bad || []).length && window.SNOW_QUIZ) { const per = 12 + R.bad.length * 6, k = (S.t - (S.resT || S.t)) % per; if (k >= 12 && reviewDraw(c, S, R, k - 12)) return true; } const t = S.t, nm = id => (S.players[id] ? nameOf(S.players[id]) : '친구');
     c.fillStyle = 'rgba(20,14,40,.6)'; c.fillRect(0, 0, 1600, 900); card(c, 200, 50, 1200, 800, 40, '#fff', 8, 12);
     rr(c, 440, 24, 720, 76, 38, R.win < 0 ? '#8a94a6' : TEAMC[R.win].hex, INK, 6); txt(c, R.win < 0 ? '무승부! 둘 다 멋졌어요' : `🏆 ${TEAMC[R.win].name} 팀 승리!`, 800, 62, 44, '#fff', 'center', 'rgba(0,0,0,.35)');
     txt(c, R.title, 800, 136, 30, '#666');
@@ -845,7 +863,9 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
     if (R.sc[0] === R.sc[1] && R.win >= 0) pill(c, '킬이 같아서 맞힌 횟수로 승부!', 800, 396, 24, '#fff7c2', '#222');
     const list = (title, rows, x, unit, none) => { rr(c, x, 426, 370, 356, 24, '#f6f7fb', '#dde2ec', 3); txt(c, title, x + 185, 458, 28, '#222'); if (!rows.length) txt(c, none, x + 185, 600, 24, '#888'); rows.forEach((r, k) => { const y = 512 + k * 54, T = TEAMC[r.tm | 0]; c.fillStyle = T.hex; c.beginPath(); c.arc(x + 36, y, 13, 0, 7); c.fill(); txt(c, nm(r.id), x + 60, y, 30, '#222', 'left'); txt(c, r.v + unit, x + 348, y, 28, T.dark, 'right'); }); };
     list('❄ 킬이 많은 친구', R.kills || [], 225, '킬', '아직 없어요'); list('🎯 많이 맞힌 친구', R.top || [], 615, '번', '아직 없어요'); list('👻 유령으로 키운 횟수', R.grow || [], 1005, '번', '이번 판은 없어요');
-    txt(c, '퀴즈를 풀고 다시 일어난 우리 반 모두 수고했어요 ⛄', 800, 816, 28, '#3d8bff'); return true;
+    const qk = (R.quiz || [])[0]; txt(c, qk ? `💡 퀴즈왕 ${nm(qk.id)} · ${qk.v}문제 정답!` + ((R.quiz || []).slice(1).map(r => `  ${nm(r.id)} ${r.v}`).join('') || '') : '퀴즈를 풀고 다시 일어난 우리 반 모두 수고했어요 ⛄', 800, 816, 30, qk ? TEAMC[qk.tm | 0].dark : '#3d8bff');
+    if ((R.bad || []).length) { pill(c, '잠시 뒤 · 오늘 많이 틀린 문제 함께 풀기 →', 1380, 878, 20, '#fff', '#555', 'right'); }
+    return true;
   }
 
   /* ═══════════ 페스티벌에 등록 ═══════════ */
@@ -868,13 +888,15 @@ g.add(S(1, 8, 6), M4(sx * 0.35, 0.86, -0.3, 0.085, 0.09, 0.24, 0.25, sx * 0.18),
       else if (e.t === 'spawn') { H.stat(e.id, 'snowback'); H.beep(660, 0.07, 'triangle'); }
       else if (e.t === 'grow') { if (e.up) H.stat(e.id, 'snowgrow'); H.sweep(220, 520, 0.35, 'triangle'); }
       else if (e.t === 'warn') [0, 260, 520].forEach(d => setTimeout(() => H.beep(392, 0.16, 'sawtooth'), d));
+      else if (e.t === 'double') [0, 180, 360].forEach((d, k) => setTimeout(() => H.beep(660 + k * 220, 0.12, 'square'), d));
+      else if (e.t === 'wipe') H.sweep(620, 200, 0.6, 'sine');
       else if (e.t === 'end') H.sweep(900, 300, 0.5, 'triangle');
     },
     result(sim, ctx) {
       const w = sim.winner(), rk = sim.ranking();
-      const best = (k, n) => rk.filter(o => o[k] > 0).sort((a, b) => b[k] - a[k] || b.hits - a.hits).slice(0, n || 5).map(o => ({ id: o.id, tm: o.tm, v: o[k] })), kills = best('kills'), top = best('hits'), grow = best('grow');
-      if (ctx) rk.forEach(o => { const v = `❄ ${o.kills}킬 · 맞힘 ${o.hits}번` + (o.rv ? ` · 부활 ${o.rv}번` : '') + (o.grow ? ` · 👻 키우기 ${o.grow}번` : ''); ctx.tell(o.id, w < 0 ? { k: 'msg', b: '무승부! 둘 다 멋졌어요', s: v, c: '' } : { k: 'res', rank: o.tm === w ? 1 : 2, v, unit: '', team: o.tm }); });
-      return { type: 'snow', title: '눈싸움 킬 대결 · 팀 킬 → 같으면 맞힌 횟수', sc: sim.sc.slice(), hits: sim.hits.slice(), win: w, n: [sim.count(0), sim.count(1)], kills, top, grow, rows: (kills.length ? kills : top).slice(0, 3) };
+      const best = (k, n) => rk.filter(o => o[k] > 0).sort((a, b) => b[k] - a[k] || b.hits - a.hits).slice(0, n || 5).map(o => ({ id: o.id, tm: o.tm, v: o[k] })), kills = best('kills'), top = best('hits'), grow = best('grow'), quiz = best('quiz', 3), bad = sim.badQ(3);
+      if (ctx) rk.forEach(o => { const v = `❄ ${o.kills}킬 · 맞힘 ${o.hits}번` + (o.rv ? ` · 부활 ${o.rv}번` : '') + (o.grow ? ` · 👻 키우기 ${o.grow}번` : '') + (o.quiz ? ` · 💡 퀴즈 ${o.quiz}개` : ''); ctx.tell(o.id, w < 0 ? { k: 'msg', b: '무승부! 둘 다 멋졌어요', s: v, c: '' } : { k: 'res', rank: o.tm === w ? 1 : 2, v, unit: '', team: o.tm }); });
+      return { type: 'snow', title: '눈싸움 킬 대결 · 팀 킬 → 같으면 맞힌 횟수', sc: sim.sc.slice(), hits: sim.hits.slice(), win: w, n: [sim.count(0), sim.count(1)], kills, top, grow, quiz, bad, rows: (kills.length ? kills : top).slice(0, 3) };
     },
     draw: tvDraw,
     status() { return ['', '', '']; },

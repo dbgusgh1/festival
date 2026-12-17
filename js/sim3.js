@@ -756,7 +756,8 @@
   const SN = { AX: 24, AZ: 40, G: 15, P_SPD: 5.4, P_AIM_SPD: 2.4, P_R: 0.42, WR: 0.78, H_STAND: 1.75, H_CROUCH: 1.0, CROUCH_DELAY: 0.2,
     AMMO_MAX: 5, AMMO_RE: 3, RELOAD: 0.42, RELOAD_BASE: 0.21, CHARGE_T: 0.7, V_MIN: 11, V_MAX: 25, ELEV_BIAS: 0.11, THROW_CD: 0.3,
     BALL_R: 0.14, BIG_R: 0.4, BIG_SPLASH: 2.4, BIG_FROM: 15, BIG_EVERY: 20, BIG_PICK: 1.3, HP: 2, IFRAME: 0.5, SPAWN_INV: 2, DUR: 300,
-    QUIZ_N: 5, QUIZ_WAIT: 3, LIVES: 3,                                             // 퀴즈 부활: 맞혀야 하는 수 · 틀렸을 때 쉬는 초 · 부활 횟수
+    QUIZ_N: 5, QUIZ_WAIT: 3, LIVES: 3, DBL: 60, WIPE: 10,   // DBL: 마지막 몇 초는 킬 2배 · WIPE: 한 팀이 모두 유령이면 몇 초 뒤 끝
+                                                // 퀴즈 부활: 맞혀야 하는 수 · 틀렸을 때 쉬는 초 · 부활 횟수
     G_SPD: 4.32, G_TOUCH: 1.15, G_OFF: 1.5, G_TIME: 5, G_CD: 20, G_HOLD: 10, SIZE: [1, 1.35, 1.7],   // 유령: 빠르기(사람의 0.8배) · 붙는/떨어지는 거리 · 키우는 초 · 같은 친구 쿨타임 · 커진 채로 있는 초
     ZONE: [1, 0.8, 0.6, 0.4, 0.2], ZONE_EVERY: 60, ZONE_MOVE: 5, ZONE_WARN: 10, ZONE_OUT: 5,          // 눈보라: 넓이 비율 · 줄어드는 간격 · 좁아지는 초 · 미리 알리는 초 · 밖에서 버티는 초
     LOCK_DIST: 34, LOB_DIST: 24, FZ: 34, BASE_R: 8, ITEM: [4.8, 33], YAWK: Math.PI * 2 / 256, XR: 26, ZR: 42, VR: 26 };
@@ -900,7 +901,7 @@
       this.lock = [0, 13, 10, 7.5][this.lv]; this.Z = snowZone(0, this.dur); this.told = 0;
       this.qa = (opts.quiz || []).map(q => (typeof q === 'number' ? q : q.ans));   // 퀴즈 정답 자리(문제 번호 순서대로)
       this.p = {}; this.pids = []; this.ev = []; this.ph = 'idle'; this.ixV = ((opts.seed || 0) % 997) * 100; this.netN = 0;   // ixV: 판마다 다른 번호에서 시작(전 판의 id 목록과 섞이지 않게)
-      this.sc = [0, 0]; this.hits = [0, 0];   // sc = 팀 킬 수
+      this.sc = [0, 0]; this.hits = [0, 0]; this.qw = {}; this.wipe = null; this.dblOn = 0;   // sc = 팀 킬 수 · qw = 문제별 틀린 수 · wipe = 모두 유령이 된 팀과 남은 초
       this.B = []; this.bid = 0; this.it = [SN.BIG_FROM, SN.BIG_FROM];   // 큰 눈덩이가 나올 때까지 남은 시간(0 이하 = 놓여 있음)
       this.elog = []; this.eseq = 0;
       const tm = opts.teams || {}, order = pids.slice();
@@ -937,8 +938,18 @@
       if (Z.to > this.told) { this.told = Z.to; this.ev.push({ t: 'warn', n: Z.to }); }   // 눈보라 10초 전
       for (const id of this.pids) this.stepP(id, this.p[id], inputs[id] || SNE, dt);
       this.stepBalls(); this.stepGhosts(dt); this.stepItems(dt);
+      if (this.dbl() && !this.dblOn) { this.dblOn = 1; this.ev.push({ t: 'double' }); }
+      this.stepWipe(dt); if (this.ph !== 'play') return;
       while (this.elog.length && this.t - this.elog[0][6] > 1.5) this.elog.shift();
       if (this.left <= 0) { this.left = 0; this.ph = 'done'; this.ev.push({ t: 'end' }); }
+    }
+    dbl() { return this.dur >= 180 && this.left <= SN.DBL; }   // 마지막 1분 킬 2배(3분 이상 판만)
+    /* 한 팀이 모두 유령이 되면 10초 뒤 판을 끝낸다 */
+    stepWipe(dt) {
+      let w = -1; for (let tm = 0; tm < 2; tm++) { const n = this.count(tm); if (n > 0 && this.count(tm, 2) === n) { w = w < 0 ? tm : 2; } }
+      if (w < 0) { this.wipe = null; return; }
+      if (!this.wipe) { this.wipe = { tm: w, left: SN.WIPE }; this.ev.push({ t: 'wipe', tm: w }); }
+      this.wipe.left -= dt; if (this.wipe.left <= 0) { this.wipe.left = 0; this.ph = 'done'; this.ev.push({ t: 'end', wipe: w }); }
     }
     stepP(id, p, raw, dt) {
       if (p.gone) return;
@@ -970,7 +981,7 @@
     answer(id, k, qi, a) {
       const p = this.p[id]; if (!p || p.out !== 1 || p.gone || p.lk > 0 || k !== p.qk || qi !== p.qi || a == null) return null;
       const ok = (a | 0) === this.qa[qi]; this.ev.push({ t: 'quiz', id, ok });
-      if (!ok) { p.dq.unshift(qi); p.lk = SN.QUIZ_WAIT; return false; }   // 틀린 문제는 맨 뒤로(나중에 다시 나올 수 있음)
+      if (!ok) { this.qw[qi] = (this.qw[qi] || 0) + 1; p.dq.unshift(qi); p.lk = SN.QUIZ_WAIT; return false; }   // 틀린 문제는 맨 뒤로(나중에 다시 나올 수 있음)
       p.qn++; p.nq++; if (p.qn >= SN.QUIZ_N) this.respawn(id, p); else this.nextQ(p); return true;
     }
     throwBy(id, p, c, pitch, g) {
@@ -1017,12 +1028,12 @@
     }
     /* 탈락. b = 마지막 눈덩이(있으면 그 팀에 킬 +1), 눈보라로 탈락하면 null(킬 없음). 부활을 다 썼으면 유령이 된다 */
     knock(id, vi, q, b) {
-      const gh = q.rv >= SN.LIVES; let si = -1;
-      if (b) { this.sc[b.tm]++; si = this.pids.indexOf(b.own); const s = this.p[b.own]; if (s) s.nk++; }
+      const gh = q.rv >= SN.LIVES, pt = b ? (this.dbl() ? 2 : 1) : 0; let si = -1;
+      if (b) { this.sc[b.tm] += pt; si = this.pids.indexOf(b.own); const s = this.p[b.own]; if (s) s.nk++; }
       q.hp = 0; q.nm++; q.crouch = 0; q.vx = q.vz = 0; q.big = 0; q.aim = 0; q.inv = 0; q.oz = 0; q.gl = 0; q.gs = 0; q.sz = 1; q.at = 0;
       if (gh) { q.out = 2; q.gt = null; q.gp = 0; } else { q.out = 1; q.qn = 0; q.lk = 0; if (this.qa.length) this.nextQ(q); else q.lk = 10; }   // (퀴즈 파일을 못 읽었으면 10초 뒤 부활)
       if (q.ai) q.ai.qk = null;
-      this.ev.push({ t: 'out', id, by: b ? b.own : null, tm: b ? b.tm : null, gh }); this.log('m', vi + 1, si + 1, gh ? 1 : 0, 0);
+      this.ev.push({ t: 'out', id, by: b ? b.own : null, tm: b ? b.tm : null, gh, pt }); this.log('m', vi + 1, si + 1, gh ? 1 : 0, 0);
     }
     respawn(id, p) { p.out = 0; p.rv++; p.hp = SN.HP; p.ammo = Math.max(p.ammo, SN.AMMO_RE); p.inv = SN.SPAWN_INV; p.hit = 0; p.cd = 0; p.still = 0; p.rel = 0; this.place(p); this.ev.push({ t: 'spawn', id }); this.log('s', this.pids.indexOf(id) + 1, 0, 0, 0); }
     /* ── 유령: 상대 몸에 이어서 5초 붙으면 1단계 키운다 ── */
@@ -1052,11 +1063,12 @@
       }
     }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
+    badQ(n) { return Object.keys(this.qw).map(k => ({ i: +k, n: this.qw[k] })).sort((a, b) => b.n - a.n).slice(0, n || 3); }   // 가장 많이 틀린 문제
     winner() { const s = this.sc, h = this.hits; return s[0] > s[1] ? 0 : s[1] > s[0] ? 1 : h[0] > h[1] ? 0 : h[1] > h[0] ? 1 : -1; }   // 킬 → 같으면 맞힌 횟수 → 그래도 같으면 무승부(-1)
-    ranking() { return rankBy(this.pids.map(id => { const q = this.p[id]; return { id, tm: q.tm, kills: q.nk, hits: q.nh, outs: q.nm, grow: q.ng, rv: q.rv, v: q.nk * 1000 + q.nh }; }), o => o.v, true); }
+    ranking() { return rankBy(this.pids.map(id => { const q = this.p[id]; return { id, tm: q.tm, kills: q.nk, hits: q.nh, outs: q.nm, grow: q.ng, rv: q.rv, quiz: q.nq, v: q.nk * 1000 + q.nh }; }), o => o.v, true); }
     /* 상태 비트: 1 쪼그림 · 2 퀴즈 푸는 중 · 4 유령 · 8 부활 직후 · 16 큰 눈덩이 · 32 나감.  보낼 때는 글자 하나(싸우는 중 = 쪼그림 + 무적×2 + ⭐×4 + 커진 단계×8, 퀴즈 24, 유령 25, 나감 26) */
     flags(q) { return q.gone ? 34 : q.out === 1 ? 2 : q.out === 2 ? 4 : (q.crouch ? 1 : 0) | (q.inv > 0 ? 8 : 0) | (q.big ? 16 : 0); }
-    common() { return { t: +this.t.toFixed(2), sc: this.sc.slice(), dur: this.dur, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph, it: [this.it[0] <= 0 ? 1 : 0, this.it[1] <= 0 ? 1 : 0] }; }
+    common() { return { t: +this.t.toFixed(2), sc: this.sc.slice(), dur: this.dur, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph, x2: this.dbl() ? 1 : 0, wp: this.wipe ? [this.wipe.tm, Math.ceil(this.wipe.left)] : null, it: [this.it[0] <= 0 ? 1 : 0, this.it[1] <= 0 ? 1 : 0] }; }
     /* 교실 화면이 그릴 때 쓰는 상태(줄이지 않음). 폰이 풀어 쓴 모양(unpackSnow)과 같다 */
     snap() {
       const p = {}, Q = {}, G = {}, K = {}, O = {};
