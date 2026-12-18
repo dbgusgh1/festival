@@ -332,9 +332,8 @@ const GAMEDEF = {
       g.r++; g.votes = {};
       const lv = LVOF(ctx), [cols, rows, show] = [null, [3, 3, 10000], [4, 3, 10000], [4, 4, 10000]][lv], N = cols * rows;
       const items = shuffle(STORE_ITEMS).slice(0, N), kind = lv === 3 ? (g.r % 3 ? 'where' : 'what') : g.r % 2 ? 'what' : 'where';
-      const corners = [0, cols - 1, N - cols, N - 1], cell = kind === 'what' ? (lv === 3 ? (Math.random() * N) | 0 : corners[(Math.random() * 4) | 0]) : (Math.random() * N) | 0;
-      const CN = { [corners[0]]: '맨 왼쪽 위', [corners[1]]: '맨 오른쪽 위', [corners[2]]: '맨 왼쪽 아래', [corners[3]]: '맨 오른쪽 아래' };
-      const pos = i => { const row = (i / cols) | 0, col = i % cols; return CN[i] || `위에서 ${row + 1}번째 줄, 왼쪽에서 ${col + 1}번째 칸`; };
+      const cell = (Math.random() * N) | 0;   // v4.6.1 모서리만 나오던 것 → 모든 칸에서, 칸 번호로 묻는다
+      const pos = i => `${i + 1}번 칸`;
       g.cols = cols; g.rows = rows;
       let q, opts, ans;
       if (kind === 'what') { const wrong = shuffle(items.filter((_, i) => i !== cell)).slice(0, 3); opts = shuffle([items[cell], ...wrong]); ans = opts.indexOf(items[cell]); q = `${pos(cell)}에는 무엇이 있었나요?`; }
@@ -371,7 +370,7 @@ const GAMEDEF = {
         rr(c, x + 10, y + 6, cw - 20, ch - 34, 18, '#fff', '#2b2118', 4);
         if (m && m.items) { txt(c, m.items[i][0], x + cw / 2, y + 80 * sc, 90 * sc); txt(c, m.items[i][1], x + cw / 2, y + 150 * sc, 26, '#555'); }
         else { for (let k = 0; k < 6; k++) { c.fillStyle = k % 2 ? '#9aa3ad' : '#b9c1ca'; c.fillRect(x + 12, y + 8 + k * 26 * sc, cw - 24, 26 * sc); } }
-        txt(c, String(i + 1), x + 30, y + 30, 22, '#999');
+        c.beginPath(); c.arc(x + 36, y + 34, 22, 0, 7); c.fillStyle = '#2b2118'; c.fill(); txt(c, String(i + 1), x + 36, y + 35, 28, '#fff');   // v4.6.1 칸 번호를 크게(「3번 칸」 문제)
         if (P.memans && P.memans.cell === i) { c.lineWidth = 12; c.strokeStyle = '#e63946'; c.strokeRect(x + 4, y, cw - 8, ch - 22); }
       }
       if (P.ph === 'show' && m && m.until) timer(c, 1440, 100, Math.max(0, (m.until - Net.now()) / 1000), m.sd || 6);
