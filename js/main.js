@@ -40,7 +40,7 @@ async function bootInner() {
     };
     app.replaceChildren(el('h2', { text: `${Net.teacher()} 선생님` }),
       el('div', { class: 'cblk' }, [el('h3', { text: '교실 컴퓨터에서' }), el('div', { class: 'hint', text: '방을 열면 이 창이 교실 화면이 돼요. F11로 전체 화면을 켜 주세요.' }), el('button', { class: 'b pri', text: '새 방 열기', onclick: open }), err]),
-      el('div', { class: 'cblk' }, [el('h3', { text: '💣 팡팡 아일랜드' }), el('div', { class: 'hint', text: '교실 화면 없이 학생 폰끼리 하는 폭탄 대전이에요. 선생님 기기(노트북 추천)로 「30인 워프컵 → 교사 개설」을 먼저 열고, 학생에게 같은 학급 코드를 알려 주세요.' }), el('a', { class: 'b', href: 'pang/', target: '_blank', text: '팡팡 아일랜드 열기' })]),
+      el('div', { class: 'cblk' }, [el('h3', { text: '💣 팡팡팡 (폰끼리 따로 하기)' }), el('div', { class: 'hint', text: '수업에서는 교실 화면 지도에서 26번 「팡팡팡」을 고르세요(방 번호·QR로 30명 입장). 이 단추는 교실 화면 없이 폰끼리 하는 원본이에요(선생님 노트북으로 「30인 워프컵 → 교사 개설」).' }), el('a', { class: 'b', href: 'pang/', target: '_blank', text: '팡팡팡 따로 열기' })]),
       ed, el('button', { class: 'b link', text: '로그아웃', onclick: async () => { await Net.logout(); go('?'); } }));
     teacherBox(ed);
   }
@@ -55,7 +55,7 @@ async function bootInner() {
   const cv = el('canvas', { width: 600, height: 200, class: 'parade' });
   app.replaceChildren(el('div', { class: 'card' }, [cv, el('div', { class: 'big', text: '우리 반 게임 페스티벌' }), el('div', { class: 'sub', text: '교실에서 출발해 세계를 여행하고 다시 교실로!' }), code, err,
     el('button', { class: 'b pri', text: '학생 입장', onclick: () => { const v = code.value.trim(); if (!/^\d{4}$/.test(v)) { err.textContent = '교실 화면에 보이는 방 번호 4자리를 넣어 주세요.'; return; } go('?r=' + v); } }),
-    el('a', { class: 'b link', href: 'pang/', text: '💣 팡팡 아일랜드 (폭탄 대전 · 30인 워프컵)' }),
+    el('a', { class: 'b link', href: 'pang/', text: '💣 팡팡팡 혼자 연습' }),
     navLink('선생님은 여기로', '?teacher'), el('div', { class: 'hint', style: 'opacity:.5;font-size:12px;margin-top:6px', text: APP_VER + (Net.live ? ' · 실제 연결' : ' · 연습 모드') })]));
   const c = cv.getContext('2d'); (function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 600, 200); [7, 23, 41, 12, 58, 94].forEach((s, k) => drawChar(c, 60 + k * 96, 110, 36, s, { face: k % 2 ? 'laugh' : 'smile', hat: ['band', 'explorer', 'city', null, 'night', 'party'][k], bob: -Math.abs(Math.sin(ms / 300 + k)) * 14 })); requestAnimationFrame(l); })(0);
 }

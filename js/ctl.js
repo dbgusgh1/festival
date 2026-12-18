@@ -65,7 +65,7 @@ function buildControl(root, ctx) {
     if (!on) { if (pgKey) { pgKey = ''; pgSel = null; pgBox.replaceChildren(); } return; }
     const key = P.ph + '|' + JSON.stringify(pg || null) + '|' + pgSel + '|' + (pg ? pg.rooms.map(r => r.map(pgName).join(',')).join('|') : '');
     if (key === pgKey) return; pgKey = key;
-    const kids = [el('h3', { text: '💣 팡팡 워프컵' })];
+    const kids = [el('h3', { text: '💣 팡팡팡' })];
     if (P.ph === 'intro' && pg) {
       kids.push(el('div', { class: 'hint', text: (pg.pr ? '연습판 · ' : '') + (pg.R > 1 ? `예선 ${pg.R}개 방 → 결승 ${pg.F}명` : '방 1개(결승 없이 마지막까지 살아남기)') + ' · 이름을 누른 뒤 바꿀 학생을 누르면 두 자리가 바뀌어요' }));
       if (pg.big > 6) kids.push(el('div', { class: 'err', text: `한 방에 ${pg.big}명인 방이 있어요(37명 이상). 그대로 시작해도 돼요.` }));

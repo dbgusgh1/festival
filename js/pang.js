@@ -230,7 +230,7 @@ const PANG = (function () {
   }
   function miniSprite(s, x, y, z) { const keep = DS; DS = 1; sprite(s, x, y, z, 0, 3); DS = keep; }
   function drawSeats(g, S) {   // 시작 전(안내 화면 뒤): 방 배정
-    tvBack(); header(g, '💣 팡팡 워프컵 · 방 배정', '곧 시작!', (g.practice ? '연습판 · ' : '') + g.flat().length + '명');
+    tvBack(); header(g, '💣 팡팡팡 · 방 배정', '곧 시작!', (g.practice ? '연습판 · ' : '') + g.flat().length + '명');
     g.seats.forEach((ids, r) => {
       const b = cellRect(g.seats.length, r); rr(c, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 18, 'rgba(25,41,82,.92)', '#506da0', 3);
       txt(c, (g.seats.length > 1 ? (r + 1) + '방 · ' : '') + LANDS[S4.ROOM_LAND[r % 6]][0], b.x + 24, b.y + 34, 28, '#ffe278', 'left');
@@ -255,7 +255,7 @@ const PANG = (function () {
   function drawQual(g, now, xy) {
     tvBack();
     const hall = g.hall.P;
-    header(g, g.R === 1 ? '💣 팡팡 아일랜드' : '💣 팡팡 워프컵 · 예선', clock(g.dur - g.elapsed), g.F ? '결승 진출 ' + Math.min(hall.length, g.F) + ' / ' + g.F + (g.fast ? ' · 자기장 ×1.5' : '') : g.practice ? '연습판' : '마지막 1명이 우승');
+    header(g, g.R === 1 ? '💣 팡팡 아일랜드' : '💣 팡팡팡 · 예선', clock(g.dur - g.elapsed), g.F ? '결승 진출 ' + Math.min(hall.length, g.F) + ' / ' + g.F + (g.fast ? ' · 자기장 ×1.5' : '') : g.practice ? '연습판' : '마지막 1명이 우승');
     hall.slice(0, 6).forEach((q, i) => miniSprite(q.s, 1060 + i * 34, 40, 0.42));
     g.rooms.forEach((room, r) => {
       const b = cellRect(g.R, r), m = mapRect(g.R, b);
@@ -367,7 +367,7 @@ const PANG = (function () {
     const qh = el('small'), qq = el('h3'), qa = el('div', { class: 'pg-qa' }), qs = el('p', { class: 'pg-qs' }), qdots = el('div', { class: 'pg-qdots' });
     const quiz = el('div', { class: 'pg-ov hidden' }, [el('div', { class: 'pg-card' }, [qh, qdots, qq, qa, qs, el('button', { text: '관전하기', onclick: () => { PH.quiz = false; } })])]);
     const roomsBox = el('div', { class: 'pg-list' }), rooms = el('div', { class: 'pg-ov hidden' }, [el('div', { class: 'pg-card' }, [el('h3', { text: '관전할 방 선택' }), roomsBox, el('button', { text: '닫기', onclick: () => { PH.rooms = false; } })])]);
-    const ititle = el('h2', { text: '💣 팡팡 워프컵' }), iroom = el('p', { class: 'pg-iroom' }), ifaces = el('div', { class: 'pg-faces' }), inote = el('p', { class: 'pg-inote' }), icount = el('div', { class: 'pg-count' });
+    const ititle = el('h2', { text: '💣 팡팡팡' }), iroom = el('p', { class: 'pg-iroom' }), ifaces = el('div', { class: 'pg-faces' }), inote = el('p', { class: 'pg-inote' }), icount = el('div', { class: 'pg-count' });
     const intro = el('div', { class: 'pg-ov pg-introov hidden' }, [el('div', { class: 'pg-card' }, [ititle, iroom, icount, el('small', { text: '내 캐릭터를 골라요 (안 고르면 무작위)' }), ifaces, inote])]);
     const u = {
       root: el('div', { class: 'pg' }, [
@@ -601,7 +601,7 @@ const PANG = (function () {
       if (ctx) rk.forEach(o => ctx.tell(o.id, { k: 'res', rank: o.rank, v: (o.fin ? '결승 · ' : '') + '💥' + o.kills + '킬 · 수집 ' + o.loot + (o.rv ? ' · 퀴즈 부활' : ''), unit: '' }));
       const top = (fin || []).map(p => ({ n: p.n, s: p.s, k: p.kills, l: p.loot, alive: !p.dead }));
       return {
-        type: 'pang', title: '팡팡 워프컵', practice: !!sim.practice, F: sim.F, win: rk[0] ? rk[0].n : '',
+        type: 'pang', title: '팡팡팡', practice: !!sim.practice, F: sim.F, win: rk[0] ? rk[0].n : '',
         fin: fin ? top : null, top: fin ? null : rk.slice(0, 6).map(o => ({ n: o.n, s: o.s, k: o.kills, l: o.loot, alive: o.alive })),
         qual: (sim.ranked || []).slice(0, 10).map(o => ({ n: o.n, k: o.k, l: o.l, first: o.first })),
         awards: { boom: best('kills'), loot: best('loot'), dodge: best('dodge'), quiz: all.filter(p => p.used).length },

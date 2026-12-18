@@ -25,7 +25,7 @@ const GAMES = {
   bridge: { no: 23, name: '겹치면 사라지는 다리',   place: '용암 협곡',       icon: '🧱', xy: [590, 330] },
   run:    { no: 24, name: '굴러오는 바위 탈출',     place: '산길',            icon: '🏃', xy: [790, 770], ready: true },
   snow:   { no: 25, name: '눈싸움 킬 대결',         place: '겨울 운동장',     icon: '⛄', xy: [1010, 165], ready: true, team: true },
-  pang:   { no: 26, name: '팡팡 워프컵',            place: '팡팡 아일랜드',   icon: '💣', xy: [1040, 815], ready: true }   // v4.6 판정 js/sim4.js · 화면 js/pang.js
+  pang:   { no: 26, name: '팡팡팡',                 place: '팡팡 아일랜드',   icon: '💣', xy: [1040, 815], ready: true }   // v4.6 판정 js/sim4.js · 화면 js/pang.js
 };
 const RULES = {
   ox: ['조이스틱으로 정답 칸까지 달려가요', '⭕ 왼쪽 파란 칸 · ❌ 오른쪽 빨간 칸', '시간이 끝나면 울타리가 닫히고 바로 정답 공개 · 칸 밖이면 탈락', '5초 뒤 다음 문제 · 탈락하면 응원석에서 부활 미션(5문제 중 3개)'],
