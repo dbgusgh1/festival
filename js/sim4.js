@@ -219,9 +219,15 @@
       const p = this.P[n];
       if (p.dead) continue;
       if (this.a[pos(p)] === 'z') { if (p.rev > t) { p.x = 6; p.y = 7; } else { this.hit(p, -2); continue; } }
-      if (p.bot && (!p.think || p.think < t)) { p.think = t + 0.10; p.plan = this.ai(p); }
+      if (p.bot && p.idleBot) { p.plan = -1; }   // v4.6.1 폰이 꺼진 친구: AI 대신 제자리에 멈춤
+      else if (p.bot && (!p.think || p.think < t)) { p.think = t + 0.10; p.plan = this.ai(p); }
+      if (!p.bot && p.pp) {   // v4.6.1 폰이 먼저 움직인 위치를 쓴다(왕복 지연으로 끌려가지 않게) — 너무 멀거나 막힌 칸이면 무시
+        const w = p.want; p.want = null; const dd = dirOf(p); p.walk = dd >= 0; if (dd >= 0) p.d = dd;
+        if (w) { const k2 = R(w[1]) * 13 + R(w[0]); if (abs(w[0] - p.x) + abs(w[1] - p.y) <= 1.6 && (k2 === pos(p) || this.can(p, k2))) { p.x = w[0]; p.y = w[1]; } }
+      } else {
       if (p.bot && p.plan < 0) { const a = abs(p.x - R(p.x)) > 0.11 ? 'x' : 'y'; if (abs(p[a] - R(p[a])) > 0.11) p[a] += Math.sign(R(p[a]) - p[a]) * dt * 3; }
       this.move(p, p.bot ? p.plan : dirOf(p), dt);
+      }
       const k = pos(p);
       for (let i = 0; i < this.B.length; i++) { const b = this.B[i]; if (b.k !== k && b.pass.indexOf(p.i) >= 0) b.pass = b.pass.filter(j => j !== p.i); }
       if (this.F[k]) this.hit(p, this.F[k].i);
@@ -286,7 +292,7 @@
       return true;
     }
     leave(id) { if (this.round === 0) { this.seatRemove(id); return; } this.setAI(id, true); }
-    setAI(id, on) { const p = this.people[id]; if (p && !p.vb && p.bot !== !!on) { p.bot = !!on; p.think = 0; } }
+    setAI(id, on) { const p = this.people[id]; if (p && !p.vb && p.bot !== !!on) { p.bot = !!on; p.idleBot = !!on; p.think = 0; p.want = null; } }   // v4.6.1 폰이 꺼진 친구는 AI가 대신 뛰지 않고 제자리
     place(g, p) {   // 가장 안쪽의 빈 칸(원본 revive의 자리 고르기)
       let best = -1, bk = 97;
       for (let k = 0; k < N; k++) if (g.free(k) && !g.bombAt(k) && !g.F[k] && !living(g).some(q => q !== p && pos(q) === k) && depth(k) > best) { best = depth(k); bk = k; }
@@ -323,6 +329,7 @@
       if (raw.w && raw.w.length === 2 && L.wn !== raw.w[0]) { L.wn = raw.w[0]; const w = raw.w[1] | 0; if (watch && this.round === 1 && w >= 0 && w <= this.R) this.views[id] = w; }
       if (raw.z && raw.z.length >= 2 && (L.zk !== raw.z[0] || L.za !== raw.z[1] || L.zn !== raw.z[2])) { L.zk = raw.z[0]; L.za = raw.z[1]; L.zn = raw.z[2]; this.answer(id, raw.z[0] | 0, raw.z[1] | 0); }
       if (watch || p.bot) return;
+      if (raw.p && raw.p.length === 2) { const x = raw.p[0] / 100, y = raw.p[1] / 100; if (isFinite(x) && isFinite(y)) { p.pp = true; p.want = [x, y]; } }   // v4.6.1 폰 위치
       const g = this.arenaOf(p); if (!g || g.gate || g.hall || g.t < 0) return;
       if (nm) { p.emoji = EMO[clamp(raw.mi | 0, 0, 2)]; p.until = g.t + 1.6; }
       for (let n = 0; n < nb; n++) g.plant(p);

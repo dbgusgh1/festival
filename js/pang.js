@@ -437,14 +437,14 @@ const PANG = (function () {
     const now = performance.now(); PH.hist.push([now, L.x, L.y]); while (PH.hist.length && now - PH.hist[0][0] > 900) PH.hist.shift();
     let best = 1e9; for (const h of PH.hist) best = Math.min(best, abs(h[1] - sp.x) + abs(h[2] - sp.y));
     const far = abs(L.x - sp.x) + abs(L.y - sp.y);
-    if (far > 1.7) { L.x = sp.x; L.y = sp.y; PH.hist = []; }
-    else if (best > 0.3) { const k = Math.min(1, dt * 5); L.x += (sp.x - L.x) * k; L.y += (sp.y - L.y) * k; }
+    if (far > 1.7 && !(best < 0.6)) { L.x = sp.x; L.y = sp.y; PH.hist = []; }   // v4.6.1 크게 어긋날 때(워프·부활)만 맞춘다. 내 위치는 폰이 정해 보낸다
     if (sp.d != null && PH.d < 0) L.d = L.d == null ? sp.d : L.d;
     return L;
   }
   function sendInput(o, playing, now) {
     const q = { d: playing ? PH.d : -1, b: PH.cnt.b, e: PH.cnt.e, r: PH.cnt.r, f: PH.cnt.f, m: PH.cnt.m, mi: PH.mi };
     if (PH.ans) q.z = [PH.ans.k, PH.ans.a, PH.ans.n]; if (PH.w) q.w = PH.w;
+    if (playing && PH.loc) q.p = [Math.round(PH.loc.x * 100), Math.round(PH.loc.y * 100)];   // v4.6.1 내가 본 내 위치
     const rec = JSON.stringify(q), urgent = PH.urgent || !!PH.ans;
     while (PH.sends.length && now - PH.sends[0] > 1000) PH.sends.shift();
     const due = rec !== PH.sent || now - PH.sentAt > 1500;   // 바뀔 때만 + 1.5초마다 한 번(연결이 다시 붙었을 때 맞추려고)
@@ -548,7 +548,9 @@ const PANG = (function () {
     if (!V) { c.fillStyle = '#152047'; c.fillRect(0, 0, 1040, 1200); tx('불러오는 중…', 520, 600, 60, '#b5d6ff'); return; }
     if (L && sp) { sp.x = L.x; sp.y = L.y; sp.walk = L.walk; sp.d = L.d; }
     const focus = playing ? meI : PH.focus;
-    drawRoom(V, { t: rt, focus, me: meI, names: true, qual: C.ph === 1, F: C.F, gz: V.gate ? clamp((now - (PH.gateAt || (PH.gateAt = now))) / 1450, 0, 1) : null });
+    const smk = 1 - Math.exp(-Math.min(0.1, dt) * 12), SM = PH.sm || (PH.sm = {});   // v4.6.1 친구들은 받은 위치 사이를 부드럽게
+    const xy = q => { if (q.i === meI && playing) return q; const s = SM[q.i]; if (!s || abs(s.x - q.x) + abs(s.y - q.y) > 1.5) { SM[q.i] = { x: q.x, y: q.y }; return q; } s.x += (q.x - s.x) * smk; s.y += (q.y - s.y) * smk; return s; };
+    drawRoom(V, { xy, t: rt, focus, me: meI, names: true, qual: C.ph === 1, F: C.F, gz: V.gate ? clamp((now - (PH.gateAt || (PH.gateAt = now))) / 1450, 0, 1) : null });
     if (!V.gate) PH.gateAt = 0;
   }
 
@@ -570,7 +572,9 @@ const PANG = (function () {
       for (const id in sim.people) {
         const p = sim.people[id]; if (p.id !== id) p.id = id;   // 다른 폰으로 다시 들어와 이름표를 옮긴 친구
         if (p.ai0) continue; const pl = H.S.players[id];
-        sim.setAI(id, !pl || pl.on === false);   // 나갔거나 폰이 꺼지면 AI가 대신(원본처럼), 돌아오면 다시 직접
+        const off = !pl || pl.on === false, AW = PG.awayAt || (PG.awayAt = {});   // v4.6.1 잠깐 끊긴 것(화면 꺼짐·와이파이)은 8초 기다린다
+        if (!off) delete AW[id]; else if (!AW[id]) AW[id] = performance.now();
+        sim.setAI(id, off && performance.now() - AW[id] > 8000);   // 8초 넘게 꺼지면 제자리에 멈춤, 돌아오면 다시 직접
       }
       melody(H);
     },
