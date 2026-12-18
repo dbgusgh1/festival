@@ -109,6 +109,7 @@ async function startHost(code) {
   function cmd(m) {
     const P = S.pub;
     if (G && Gs && P.scene === 'game' && G.cmd && G.cmd(ctx, Gs, m)) return;
+    if (sim && P.scene === 'game' && JOYDEF[P.gid] && JOYDEF[P.gid].cmd && JOYDEF[P.gid].cmd(sim, m, JH)) return;   // v4.6 팡팡: 자리 바꾸기·자기장·전원 선물
     switch (m.t) {
       case 'target': setPub({ target: m.n || null, auto: null }); checkAuto(); break;
       case 'cancel': clearTimeout(autoTimer); setPub({ target: null, auto: null }); break;
@@ -208,7 +209,7 @@ async function startHost(code) {
       theme = THEMES[opts.theme] ? opts.theme : Object.keys(THEMES)[(Math.random() * 4) | 0];
       sim = new Sim.Terr(ids, tm, { seed, theme, lv, nt: Math.min(4, nTeams), dur: pr ? 45 : (opts.dur || 150), practice: pr }); nt = sim.nt;
     } else if (gid === 'worm') sim = new Sim.Worm(ids, { seed, lv, dur: pr ? 40 : (opts.dur || 90), collide: opts.collide !== false });
-    else if (JOYDEF[gid]) sim = JOYDEF[gid].make(ids, { seed, lv, practice: pr, opts, teamOf, nTeams, la0: id => (netIn[id] && netIn[id].a) || 0 });   // v4.0 새 조이스틱 게임(js/joy.js)
+    else if (JOYDEF[gid]) sim = JOYDEF[gid].make(ids, { seed, lv, practice: pr, opts, teamOf, nTeams, la0: id => (netIn[id] && netIn[id].a) || 0, H: JH });   // v4.0 새 조이스틱 게임(js/joy.js)
     S.board = null; pushState(true); prevPlace = gid;
     setPub({ scene: 'game', gid, ph: 'intro', seed, theme, nt, mz, lv, round: 0, rounds, qdur: gid === 'ox' && +opts.time ? +opts.time : 15, rdur: 40, manual: gid === 'red' && opts.auto === false, collide: opts.collide !== false });
   }
@@ -324,6 +325,7 @@ async function startHost(code) {
   function pushState(force) {
     if (!sim) { if (force) Net.set(base + '/st', S.st); return; }
     S.st = sim.snap();
+    const J = JOYDEF[S.pub.gid]; if (J && J.net) { if (force) J.net(sim, base, true, 0); return; }   // v4.6 팡팡: 폰마다 자기 방만 받게 따로 보낸다
     // 땅 주인 지도: 교실 화면은 바로 쓰고, 폰에는 최대 1초에 2.5번만 보낸다
     if (S.pub.gid === 'terr' && sim.gridVer !== lastGv) { lastGv = sim.gridVer; S.grid = { v: lastGv, s: sim.gridStr() }; gridDirty = true; }
     if (gridDirty && force) { gridDirty = false; gridSent = performance.now(); Net.set(base + '/grid', S.grid); if (sim && sim.capBuf) sim.capBuf.length = 0; }
@@ -347,7 +349,8 @@ async function startHost(code) {
     const all = Object.assign({}, netIn, botInputs(dt));
     for (let rest = dt; rest > 0.0001; rest -= 0.05) sim.step(Math.min(0.05, rest), all);
     pushState(false);
-    pubAcc += dt; if (pubAcc >= 0.125) { pubAcc = Math.min(0.125, pubAcc - 0.125); if (gridDirty && performance.now() - gridSent > 400) { gridDirty = false; gridSent = performance.now(); Net.set(base + '/grid', S.grid); if (sim && sim.capBuf) sim.capBuf.length = 0; } const o = netSt(); o.ts = Net.now(); Net.set(base + '/st', o); }   // 땅 지도는 상태와 같은 순간에(땅이 늦게 나타나지 않게)   // 고른 간격(1초 8번) + 보낸 시각
+    if (JOYDEF[P.gid] && JOYDEF[P.gid].net) JOYDEF[P.gid].net(sim, base, false, dt);   // v4.6 팡팡
+    else { pubAcc += dt; if (pubAcc >= 0.125) { pubAcc = Math.min(0.125, pubAcc - 0.125); if (gridDirty && performance.now() - gridSent > 400) { gridDirty = false; gridSent = performance.now(); Net.set(base + '/grid', S.grid); if (sim && sim.capBuf) sim.capBuf.length = 0; } const o = netSt(); o.ts = Net.now(); Net.set(base + '/st', o); }   }   // 땅 지도는 상태와 같은 순간에(땅이 늦게 나타나지 않게)   // 고른 간격(1초 8번) + 보낸 시각
     const gid = P.gid;
     if (gid === 'red' && P.ph === 'play' && sim.it !== redIt) {
       redIt = sim.it;
@@ -420,7 +423,7 @@ async function startHost(code) {
   };
 
   // 새 조이스틱 게임(js/joy.js)이 효과를 낼 때 쓰는 도구
-  const JH = { S, tell, stat, FX, name: id => ctx.name(id), toast: (id, b) => tell(id, { k: 'jt', b }), beep: (f, d, t) => beep(f, d, t), sweep: (a, b, d, t) => sweep(a, b, d, t), score: (id, n) => ctx.score(id, n) };
+  const JH = { S, tell, stat, FX, priv: o => ctx.priv(o), name: id => ctx.name(id), toast: (id, b) => tell(id, { k: 'jt', b }), beep: (f, d, t) => beep(f, d, t), sweep: (a, b, d, t) => sweep(a, b, d, t), score: (id, n) => ctx.score(id, n) };
 
   /* 무궁화 꽃: 장승이 등을 보이면 "무궁화 꽃이 피었습니다"를 부른다.
      v3.6: 장승 목소리 파일(sounds/red)을 노래 시간(sim.vo)에 정확히 맞춰 튼다. 파일을 못 불러오면 예전처럼
@@ -469,6 +472,7 @@ async function startHost(code) {
     if (P.scene !== 'game') return null;
     if (P.ph === 'result') return S.t - (S.resT || 0) > 5.5 ? 'lobby' : null;   // 팡파레가 끝난 뒤에 잔잔히
     if (BGM_NONE[P.gid]) return null;
+    if (JOYDEF[P.gid] && JOYDEF[P.gid].bgm === null) return null;   // v4.6 팡팡: 원본 멜로디를 게임이 직접 낸다
     return BGM_ACTION[P.gid] || JOYDEF[P.gid] ? 'action' : 'quiz';
   };
   SND.preload(['lobby', 'fanfare']);

@@ -56,6 +56,28 @@ function buildControl(root, ctx) {
   const bCan = btn('', () => send({ t: S.pub.can }), 'pri');
   const secret = el('div', { class: 'secret' });
   const game = el('div', { class: 'cblk' }, [h('게임 진행'), el('div', { class: 'row wrap' }, [bStart, bStop, bCan, bPause, bReveal, bNext, bLook, bEnd, bMap]), secret]);
+  // v4.6 팡팡 워프컵: 시작 전 방 배정 보기 · 학생 두 명을 차례로 눌러 자리 바꾸기(원본 seatSwap) / 경기 중 자기장 속도·전원 선물(원본 교사 모드)
+  const pgBox = el('div', { class: 'pgbox' }); game.append(pgBox);
+  let pgKey = '', pgSel = null;
+  const pgName = id => (S.players && S.players[id] ? nameOf(S.players[id]) : '?');
+  function pgDraw() {
+    const P = S.pub || {}, pg = (S.priv || {}).pg, on = P.scene === 'game' && P.gid === 'pang';
+    if (!on) { if (pgKey) { pgKey = ''; pgSel = null; pgBox.replaceChildren(); } return; }
+    const key = P.ph + '|' + JSON.stringify(pg || null) + '|' + pgSel + '|' + (pg ? pg.rooms.map(r => r.map(pgName).join(',')).join('|') : '');
+    if (key === pgKey) return; pgKey = key;
+    const kids = [el('h3', { text: '💣 팡팡 워프컵' })];
+    if (P.ph === 'intro' && pg) {
+      kids.push(el('div', { class: 'hint', text: (pg.pr ? '연습판 · ' : '') + (pg.R > 1 ? `예선 ${pg.R}개 방 → 결승 ${pg.F}명` : '방 1개(결승 없이 마지막까지 살아남기)') + ' · 이름을 누른 뒤 바꿀 학생을 누르면 두 자리가 바뀌어요' }));
+      if (pg.big > 6) kids.push(el('div', { class: 'err', text: `한 방에 ${pg.big}명인 방이 있어요(37명 이상). 그대로 시작해도 돼요.` }));
+      const pick = id => { if (!pgSel) pgSel = id; else { if (pgSel !== id) send({ t: 'pgswap', a: pgSel, b: id }); pgSel = null; } pgKey = ''; pgDraw(); };
+      const roomEl = (ids, r) => el('div', { class: 'pgroom' }, [el('b', { text: (pg.R > 1 ? (r + 1) + '방' : '방') + ' · ' + ids.length + '명' })].concat(ids.map(id => btn(pgName(id), () => pick(id), 'sm' + (pgSel === id ? ' pri' : '')))));
+      kids.push(el('div', { class: 'pgrooms' }, pg.rooms.map(roomEl)));
+    } else if (P.ph === 'play' || P.ph === 'count') {
+      kids.push(el('div', { class: 'row wrap' }, [btn(pg && pg.fast ? '🌀 자기장 ×1.5 (보통으로)' : '🌀 자기장 ×1 (빠르게)', () => send({ t: 'pgfast' })), btn('🎁 전원 선물', () => send({ t: 'pggift' }))]));
+      kids.push(el('div', { class: 'hint', text: '원본 교사 모드: 예선 자기장 속도 · 살아 있는 모두에게 같은 아이템 하나. 결승은 자기장이 없어요.' }));
+    }
+    pgBox.replaceChildren(...kids);
+  }
 
   const plist = el('div', { class: 'plist' });
   // 모둠 편성: 켜면 학생이 폰에서 모둠을 직접 고른다(2~6모둠). 선생님은 목록에서 한 명씩 바꾸거나 자동으로 나눌 수 있다
@@ -131,6 +153,7 @@ function buildControl(root, ctx) {
     show(bLook, P.gid === 'red' && P.ph === 'play' && P.manual); show(bEnd, P.ph && P.ph !== 'result');
     const bg = P.bgm || { on: true, v: 7 }; bBgm.textContent = bg.on ? '🎵 배경음악 켜짐 (끄기)' : '🔇 배경음악 꺼짐 (켜기)'; bBgm.className = 'b' + (bg.on ? ' pri' : ''); volTxt.textContent = '크기 ' + bg.v + ' / 10';
     const sk = JSON.stringify(S.priv || {}) + P.ph; if (sk !== skey) { skey = sk; drawSecret(); }
+    pgDraw();
     const key = ids.map(id => id + (S.players[id].tm ?? '') + (S.players[id].hide ? 'h' : '')).join(',') + '|' + (ts.n || 0);
     if (key !== pkey) {
       pkey = key;

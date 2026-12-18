@@ -16,7 +16,7 @@ function el(tag, attrs, kids) {
 let QS = new URLSearchParams(window.GAS_QS != null ? window.GAS_QS : location.search);
 const APP_BASE = window.GAS_BASE || (location.origin + location.pathname);
 const appUrl = q => APP_BASE + q + (QS.has('demo') ? (q.includes('?') ? '&' : '?') + 'demo' : '');
-const APP_VER = 'v4.5';
+const APP_VER = 'v4.6';
 // 오류가 나면 빈 화면 대신 아래쪽 빨간 상자에 이유를 보여 준다 (화면을 찍어 보내면 바로 고칠 수 있게)
 function showErr(m) {
   try {
@@ -70,6 +70,8 @@ const Net = (function () {
       // v3.7: get() 대신 once('value') — get()은 일부 폰·학교 와이파이에서 응답 없이 멈추는 일이 알려져 있다(불러오는 중 멈춤)
       get: p => db.ref(p).once('value').then(s => s.val()),
       on: (p, cb) => db.ref(p).on('value', s => cb(s.val())),
+      // v4.6 끊을 수 있는 on: 돌려받은 함수를 부르면 더 받지 않는다(팡팡: 폰이 보는 방을 바꿀 때)
+      watch: (p, cb) => { const r = db.ref(p), f = s => cb(s.val()); r.on('value', f); return () => r.off('value', f); },
       // 아래 칸 하나하나가 바뀔 때만 그 칸을 받는다(학생 30~100명의 입력을 통째로 다시 받지 않게)
       onChild: (p, cb) => { const r = db.ref(p); r.on('child_added', s => cb(s.key, s.val())); r.on('child_changed', s => cb(s.key, s.val())); r.on('child_removed', s => cb(s.key, null)); },
       gone: (p, v) => db.ref(p).onDisconnect().set(v),
@@ -117,6 +119,7 @@ const Net = (function () {
     ev(p, v) { return this.set(p, Object.assign(clean(v), { at: Date.now() })); },
     get: async p => { await ready; return clean(read(p)); },
     on: (p, cb) => { subs.push({ p, cb }); ready.then(() => cb(clean(read(p)))); },
+    watch: (p, cb) => { const s = { p, cb }; subs.push(s); ready.then(() => { if (subs.indexOf(s) >= 0) cb(clean(read(p))); }); return () => { const i = subs.indexOf(s); if (i >= 0) subs.splice(i, 1); }; },
     onChild(p, cb) { let prev = {}; this.on(p, v => { v = v || {}; for (const k in v) if (JSON.stringify(v[k]) !== JSON.stringify(prev[k])) cb(k, v[k]); for (const k in prev) if (!(k in v)) cb(k, null); prev = v; }); },
     // 연습 모드: 창을 닫으면 '나감'을 다른 창에 알린다(실제 연결의 onDisconnect 흉내)
     gone: (p, v) => addEventListener('pagehide', () => { v = clean(v); write(p, v); bc.postMessage({ t: 'set', p, v }); }),
