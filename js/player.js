@@ -118,7 +118,7 @@ async function startPlayer(code) {
   const c = pv.getContext('2d');
   const S = { pub: {}, st: null, players: { [uid]: me }, grid: null, disp: {}, fallT: {}, born: {}, t: 0, me: uid, phone: true };
   window.__phone = S;   // 시험용(화면 상태 확인)
-  let lastMsg = null, askKey = null, askClosed = null, env = { sel: {}, me: uid, send: e => Net.ev(base + '/ev/' + uid, Object.assign({ q: S.pub.ask && S.pub.ask.key, ct: Net.now(), n: Date.now() + Math.random() }, e)) };
+  let lastMsg = null, askKey = null, askClosed = null, env = { sel: {}, me: uid, pub: () => S.pub, send: e => Net.ev(base + '/ev/' + uid, Object.assign({ q: S.pub.ask && S.pub.ask.key, ct: Net.now(), n: Date.now() + Math.random() }, e)) };
   let lastOx = null, lastRes = null, endInfo = null, lastTs = 0, toastT = 0, cam = { x: 800, y: 450 }, endShown = false, joined = true;
 
   Net.on(base + '/pub', v => { const prev = S.pub; S.pub = v || {}; if (prev.gid !== S.pub.gid || prev.scene !== S.pub.scene) { S.disp = {}; S.fallT = {}; lastOx = null; if (S.pub.ph !== 'result') lastRes = null; lastMsg = null; } if (S.pub.ph === 'play' && S.pub.gid === 'ox') lastOx = null; if (S.pub.scene === 'end') showEnd(); if (S.pub.scene === 'lobby' && prev.scene && prev.scene !== 'lobby') { endShown = false; endInfo = null; lastRes = null; overlay.classList.add('hidden'); overlay.replaceChildren(); } });
@@ -132,6 +132,8 @@ async function startPlayer(code) {
     if (v && v.ts) { lag.push(Net.now() - v.ts); if (lag.length > 16) lag.shift(); if (lag.length >= 4) { const sv = lag.slice().sort((a, b) => a - b), p95 = sv[Math.min(sv.length - 1, Math.floor(sv.length * 0.95))], want = Math.max(120, Math.min(700, p95 + 60)); LERP.DELAY += (want - LERP.DELAY) * (want > LERP.DELAY ? 0.3 : 0.05); } }
   });   // 줄여서 보낸 상태(땅따먹기 선, 지렁이 몸·사탕 바뀐 것만)를 풀어 쓴다
   Net.on(base + '/grid', v => (S.grid = v));
+  // v4.9 연결 지연 재기: 20초에 한 번, 서버에 한 줄 쓰고 답이 올 때까지 걸린 시간(왕복)을 재서 players/내id/lg 에 [왕복 ms, 교실→폰 중간값 ms]로 적는다 → 조종판 맨 위에 보임
+  { let rtt = 0, sent = ''; const ping = () => { if (document.hidden || !conn || !joined || !S.players || !S.players[uid]) return;   /* 내보낸 학생 폰이 빈 자료를 되살리지 않게 */ const sv = lag.slice().sort((a, b) => a - b), v = [Math.round(rtt / 10) * 10, Math.round((sv.length ? sv[sv.length >> 1] : 0) / 10) * 10], t0 = performance.now(), sig = v.join(); if (rtt && sig === sent) { Net.get(base + '/meta/owner').then(() => (rtt = performance.now() - t0)); return; } sent = sig; Promise.resolve(Net.set(mine + '/lg', v)).then(() => (rtt = performance.now() - t0)); }; setTimeout(ping, 4000); setTimeout(ping, 9000); setInterval(ping, 20000); }
   Net.on(base + '/img', v => { S.img = v; if (env.diff) env.diff.setImg(v); });
   Net.on(base + '/players', v => { S.players = v || {}; noteItems(S.players); const m = S.players[uid]; if (m) me = m; else if (joined && S.pub.ban && S.pub.ban[uid]) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '선생님이 이 방에서 내보냈어요' }), el('div', { class: 'sub', text: '이 방에는 다시 들어올 수 없어요. 궁금한 점은 선생님께 말씀드려요.' })])); } else if (joined) { joined = false; app.replaceChildren(el('div', { class: 'card' }, [el('div', { class: 'big', text: '방에서 나왔어요' }), navLink('다시 들어가기', '?r=' + code, 'b pri')])); } });
   Net.on(base + '/sc/' + uid, v => (score.textContent = (v || 0) + '점'));
@@ -308,7 +310,7 @@ async function startPlayer(code) {
       renderAsk(pask, P.ask, env); if (env.diff) env.diff.setImg(S.img);
     }
     // 게임이 끝나 입력 화면이 닫히면 내용을 비운다 → 숨은 그림판이 뒤에서 계속 그려지며 폰이 느려지는 것을 막는다
-    if (!askOn) { if (askKey !== null || pask.firstChild) { pask.replaceChildren(); env.diff = null; } askKey = null; }
+    if (!askOn) { if (askKey !== null || pask.firstChild) { pask.replaceChildren(); env.diff = null; document.body.classList.remove('askfull'); } askKey = null; }   // v4.7 askfull: 화면을 통째로 쓰는 입력 화면(지뢰 찾기·붕어빵)이 아래 글자 칸을 숨겼던 것을 되돌림
     if (env.diff && P.df) env.diff.setFixed(P.df.fixed);
     const oxOn = P.scene === 'game' && P.gid === 'ox';
     document.body.classList.toggle('ox3', oxOn); document.body.classList.toggle('oxres', oxOn && P.ph === 'result');

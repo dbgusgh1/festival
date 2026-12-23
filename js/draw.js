@@ -117,11 +117,11 @@ const ITEMS = {
   umbrella:{ n: '우산' }
 };
 function drawItem(c, s, k, seed) {
-  const L = s * 0.09, ink = '#2b2118', T = performance.now() / 1000;
+  const L = s * 0.07, ink = '#3a2c22', T = performance.now() / 1000;
   const O = (fill, lw) => { c.fillStyle = fill; c.fill(); c.lineWidth = lw || L; c.strokeStyle = ink; c.stroke(); };
   const circ = (x, y, r, f) => { c.beginPath(); c.arc(x, y, r, 0, 7); O(f); };
   const stick = (x1, y1, x2, y2, col, w) => { c.lineCap = 'round'; c.strokeStyle = ink; c.lineWidth = w + L * 1.4; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.strokeStyle = col; c.lineWidth = w; c.stroke(); c.lineCap = 'butt'; };
-  const hue = ((seed || 1) * 47) % 360;
+  const hue = charHue(seed || 1);   // v4.9: 캐릭터와 같은 색조
   c.save(); c.lineJoin = 'round';
   switch (k) {
     case 'lolly': {
@@ -251,70 +251,93 @@ const CHAR_ITEM = {};
 const itemOf = seed => CHAR_ITEM[seed] || ITEM_KEYS[(seed * 7 + 3) % ITEM_KEYS.length];
 function noteItems(players) { for (const id in players || {}) { const p = players[id]; if (p && p.c && p.it && ITEMS[p.it]) CHAR_ITEM[p.c] = p.it; } }
 
-const charCol = (seed, ghost) => { const hue = (seed * 47) % 360, gold = seed % 12 === 0; return ghost ? ['#cfd3da', '#8a8f99', '#a9aeb7'] : gold ? ['#ffd54a', '#a8740a', '#e5a92a'] : [`hsl(${hue} 85% 68%)`, `hsl(${hue} 55% 32%)`, `hsl(${hue} 62% 54%)`]; };
+/* v4.9 캐릭터 새 모습 「말랑이」: 찹쌀떡 같은 몸 + 입체 느낌(위 왼쪽에서 비치는 빛 · 배 · 아래쪽 그늘 · 반짝임) + 크고 반짝이는 눈.
+   색은 고른 12가지만 쓴다(예전에는 seed × 47도 색이라 보라·자주가 많았음 → 보라 계열은 연보라 하나뿐). 몸 크기·발 자리·그림자·o 옵션은 예전과 같다. */
+const CHAR_PAL = ['#ff8a7a', '#ffad66', '#ffd45e', '#b7e36a', '#6fdab0', '#69cfe8', '#79a8f5', '#ff9ec6', '#fff3df', '#d2a27c', '#c8d4e3', '#c4b3f6'];   // 산호·살구·병아리·연두·민트·하늘·파랑·분홍·크림·초코우유·구름·연보라
+const CHAR_PAL_N = ['산호', '살구', '병아리', '연두', '민트', '하늘', '파랑', '분홍', '크림', '초코우유', '구름', '연보라'];
+const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mixHex = (a, b, t) => { const A = hexRgb(a), B = hexRgb(b); return '#' + A.map((v, k) => ('0' + Math.round(v + (B[k] - v) * t).toString(16)).slice(-2)).join(''); };
+const hexHue = h => { const [r, g, b] = hexRgb(h).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; const H = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (Math.round(H * 60) + 360) % 360; };
+const charTone = base => [base, mixHex(base, '#2b2118', 0.52), mixHex(base, '#4a3350', 0.3), mixHex(base, '#ffffff', 0.6)];   // [몸, 테두리, 그늘·발, 밝은 곳]
+const CHAR_TONES = CHAR_PAL.map(charTone), CHAR_GOLD = ['#ffd54a', '#a8740a', '#e5a92a', '#fff3b0'], CHAR_GHOST = ['#cfd3da', '#8a8f99', '#a9aeb7', '#eef0f3'];
+const charIdx = seed => ((seed || 1) * 7) % CHAR_PAL.length;
+const charHue = seed => (seed % 12 === 0 ? 46 : hexHue(CHAR_PAL[charIdx(seed)]));   // 구슬·효과처럼 hsl로 칠하는 곳이 캐릭터와 같은 색조를 쓰게
+const charCol = (seed, ghost) => (ghost ? CHAR_GHOST : seed % 12 === 0 ? CHAR_GOLD : CHAR_TONES[charIdx(seed)]);
 const CHAR_CACHE = new Map();
 function drawChar(c, x, y, s, seed, o) {
   o = o || {}; seed = seed || 1;
   if (o.cache) return drawCharCached(c, x, y, s, seed, o);
   const T = performance.now() / 1000, ear = seed % 5, gold = seed % 12 === 0, m0 = c.getTransform(), lo = s * Math.hypot(m0.a, m0.b) < 15;   // 화면에서 작으면 잔무늬 생략
-  const [body, line, dark] = charCol(seed, o.ghost);
+  const [body, line, dark, lite] = charCol(seed, o.ghost), LW = s * 0.075, EYE = '#2a1f1a';
   const walk = clamp01(o.walk || 0), ph = o.ph != null ? o.ph : T * 13 + seed * 1.7;
   const fx = o.dir != null ? Math.cos(o.dir) : 0, fy = o.dir != null ? Math.sin(o.dir) : 0;
   const bob = (o.bob || 0) - walk * Math.abs(Math.sin(ph)) * s * 0.16;
   const br = 1 + Math.sin(T * 2.6 + seed) * 0.03 * (1 - walk);
   c.save(); c.translate(x, y);
   if (o.alpha != null) c.globalAlpha = o.alpha;
-  c.fillStyle = 'rgba(0,0,0,.16)'; c.beginPath(); c.ellipse(0, s * 1.02, s * 0.8 * (1 + bob / s * 0.3), s * 0.2, 0, 0, 7); c.fill();
+  c.fillStyle = 'rgba(40,30,60,.17)'; c.beginPath(); c.ellipse(0, s * 1.02, s * 0.8 * (1 + bob / s * 0.3), s * 0.2, 0, 0, 7); c.fill();
   if (o.team != null) { c.strokeStyle = TEAM[o.team].c; c.lineWidth = s * 0.22; c.beginPath(); c.ellipse(0, s * 1.0, s * 1.05, s * 0.3, 0, 0, 7); c.stroke(); }
   c.translate(0, bob);
-  c.lineWidth = s * 0.11; c.strokeStyle = line; c.lineJoin = 'round';
+  c.lineWidth = LW; c.strokeStyle = line; c.lineJoin = 'round';
   // 발: 걸을 때 번갈아 들린다
   if (!o.nofeet) for (const d of [-1, 1]) {
-    const lift = walk ? Math.max(0, Math.sin(ph + (d > 0 ? Math.PI : 0))) * s * 0.26 * walk : 0;
-    c.fillStyle = dark; c.beginPath(); c.ellipse(d * s * 0.42 + fx * s * 0.12, s * 0.86 - lift, s * 0.27, s * 0.18, 0, 0, 7); c.fill(); c.stroke();
+    const lift = walk ? Math.max(0, Math.sin(ph + (d > 0 ? Math.PI : 0))) * s * 0.26 * walk : 0, X = d * s * 0.4 + fx * s * 0.12, Y = s * 0.87 - lift;
+    c.fillStyle = dark; c.beginPath(); c.ellipse(X, Y, s * 0.27, s * 0.17, 0, 0, 7); c.fill(); c.stroke();
+    if (!lo) { c.fillStyle = 'rgba(255,255,255,.3)'; c.beginPath(); c.ellipse(X - s * 0.06, Y - s * 0.06, s * 0.12, s * 0.05, -0.3, 0, 7); c.fill(); }
   }
   c.rotate(fx * walk * 0.13 + (o.tilt || 0));
   if (o.sq) c.scale(1 + o.sq, 1 - o.sq);
   c.scale(2 - br, br);
+  // 귀(몸 뒤): 고양이 · 토끼 · 곰 · 새싹 · 꼬마 뿔 — 안쪽은 연분홍
+  const PINK = o.ghost ? '#e3e5ea' : '#ffc4d0';
   c.fillStyle = body;
-  if (ear === 0) for (const d of [-1, 1]) { c.beginPath(); c.moveTo(d * s * 0.85, -s * 0.35); c.lineTo(d * s * 0.75, -s * 1.15); c.lineTo(d * s * 0.25, -s * 0.8); c.closePath(); c.fill(); c.stroke(); }
-  if (ear === 1) for (const d of [-1, 1]) { const flop = walk * Math.sin(ph + d) * 0.2; c.beginPath(); c.ellipse(d * s * 0.4, -s * 1.2, s * 0.2, s * 0.55, d * 0.15 + flop, 0, 7); c.fill(); c.stroke(); }
-  if (ear === 2) for (const d of [-1, 1]) { c.beginPath(); c.arc(d * s * 0.68, -s * 0.72, s * 0.3, 0, 7); c.fill(); c.stroke(); }
-  if (ear === 3) { const sw = Math.sin(T * 4 + seed) * s * 0.15 + walk * Math.sin(ph) * s * 0.2; c.beginPath(); c.moveTo(0, -s * 0.9); c.quadraticCurveTo(s * 0.3 + sw, -s * 1.4, sw, -s * 1.5); c.stroke(); c.beginPath(); c.arc(sw, -s * 1.5, s * 0.14, 0, 7); c.fill(); c.stroke(); }
-  if (ear === 4) for (const d of [-1, 1]) { c.beginPath(); c.moveTo(d * s * 0.5, -s * 0.75); c.quadraticCurveTo(d * s * 0.9, -s * 1.0, d * s * 0.7, -s * 1.3); c.stroke(); }
-  c.beginPath(); c.ellipse(0, 0, s, s * 0.93, 0, 0, 7); c.fill(); c.stroke();
-  if (!lo) { c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(-s * 0.4, -s * 0.5, s * 0.28, s * 0.16, -0.5, 0, 7); c.fill(); }
+  if (ear === 0) for (const d of [-1, 1]) { c.beginPath(); c.moveTo(d * s * 0.9, -s * 0.3); c.quadraticCurveTo(d * s * 0.92, -s * 0.95, d * s * 0.74, -s * 1.12); c.quadraticCurveTo(d * s * 0.42, -s * 1.0, d * s * 0.2, -s * 0.78); c.closePath(); c.fill(); c.stroke(); if (!lo) { c.fillStyle = PINK; c.beginPath(); c.moveTo(d * s * 0.76, -s * 0.52); c.quadraticCurveTo(d * s * 0.78, -s * 0.88, d * s * 0.7, -s * 0.96); c.quadraticCurveTo(d * s * 0.52, -s * 0.9, d * s * 0.42, -s * 0.74); c.closePath(); c.fill(); c.fillStyle = body; } }
+  if (ear === 1) for (const d of [-1, 1]) { const flop = walk * Math.sin(ph + d) * 0.2; c.beginPath(); c.ellipse(d * s * 0.38, -s * 1.18, s * 0.2, s * 0.54, d * 0.16 + flop, 0, 7); c.fill(); c.stroke(); if (!lo) { c.fillStyle = PINK; c.beginPath(); c.ellipse(d * s * 0.38, -s * 1.2, s * 0.09, s * 0.36, d * 0.16 + flop, 0, 7); c.fill(); c.fillStyle = body; } }
+  if (ear === 2) for (const d of [-1, 1]) { c.beginPath(); c.arc(d * s * 0.66, -s * 0.74, s * 0.3, 0, 7); c.fill(); c.stroke(); if (!lo) { c.fillStyle = PINK; c.beginPath(); c.arc(d * s * 0.66, -s * 0.76, s * 0.15, 0, 7); c.fill(); c.fillStyle = body; } }
+  if (ear === 3) { const sw = Math.sin(T * 4 + seed) * s * 0.1 + walk * Math.sin(ph) * s * 0.16; c.lineWidth = s * 0.09; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, -s * 0.9); c.quadraticCurveTo(sw * 0.4, -s * 1.15, sw, -s * 1.3); c.stroke(); c.lineWidth = LW; c.lineCap = 'butt'; c.fillStyle = o.ghost ? '#dfe2e7' : '#8fd66b'; for (const d of [-1, 1]) { c.beginPath(); c.ellipse(sw + d * s * 0.2, -s * 1.38, s * 0.24, s * 0.13, d * -0.5, 0, 7); c.fill(); c.stroke(); } c.fillStyle = body; }
+  if (ear === 4) for (const d of [-1, 1]) { c.fillStyle = o.ghost ? '#eef0f3' : '#fff6e0'; c.beginPath(); c.ellipse(d * s * 0.5, -s * 0.98, s * 0.14, s * 0.24, d * 0.4, 0, 7); c.fill(); c.stroke(); c.fillStyle = body; }
+  // 몸: 찹쌀떡 모양(아래가 조금 넓고 납작)
+  c.beginPath(); c.moveTo(0, -s * 0.95); c.bezierCurveTo(s * 0.66, -s * 0.95, s * 1.02, -s * 0.5, s, s * 0.08); c.bezierCurveTo(s * 0.98, s * 0.66, s * 0.6, s * 0.92, 0, s * 0.92); c.bezierCurveTo(-s * 0.6, s * 0.92, -s * 0.98, s * 0.66, -s, s * 0.08); c.bezierCurveTo(-s * 1.02, -s * 0.5, -s * 0.66, -s * 0.95, 0, -s * 0.95); c.closePath();
+  if (lo) c.fillStyle = body; else { const g = c.createRadialGradient(-s * 0.38, -s * 0.5, s * 0.08, 0, 0, s * 1.35); g.addColorStop(0, lite); g.addColorStop(0.42, body); g.addColorStop(1, dark); c.fillStyle = g; }
+  c.fill(); c.stroke();
+  if (!lo) {
+    c.globalAlpha *= 0.5; c.fillStyle = lite; c.beginPath(); c.ellipse(0, s * 0.42, s * 0.54, s * 0.38, 0, 0, 7); c.fill(); c.globalAlpha /= 0.5;                       // 배
+    c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = s * 0.07; c.lineCap = 'round'; c.beginPath(); c.ellipse(0, 0, s * 0.85, s * 0.78, 0, 0.1 * Math.PI, 0.4 * Math.PI); c.stroke();   // 아래 오른쪽 테두리 빛
+    c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(-s * 0.43, -s * 0.56, s * 0.25, s * 0.12, -0.6, 0, 7); c.fill(); c.beginPath(); c.arc(-s * 0.7, -s * 0.28, s * 0.05, 0, 7); c.fill();   // 반짝임
+    c.lineCap = 'butt'; c.lineWidth = LW; c.strokeStyle = line;
+  }
   // 손: 걸을 때 흔들고, 신나면 번쩍
   const item = o.item === undefined ? itemOf(seed) : o.item;
   if (!o.nofeet && (!lo || o.cheer)) for (const d of [-1, 1]) {
-    let hx = d * s * 0.98, hy = s * 0.25;
+    let hx = d * s * 0.98, hy = s * 0.3;
     if (o.cheer) { hx = d * s * 1.0; hy = -s * 0.55 - Math.abs(Math.sin(T * 10 + d)) * s * 0.25; }
     else if (walk) { hy += Math.sin(ph + (d > 0 ? 0 : Math.PI)) * s * 0.18 * walk; hx += fx * s * 0.05; }
     // 오른손: 물건을 먼저 그리고 그 위에 손을 그려 쥐고 있는 것처럼 보이게
-    if (d > 0 && item && ITEMS[item] && !o.ghost) { c.save(); c.translate(hx, hy); drawItem(c, s, item, seed); c.restore(); c.lineWidth = s * 0.11; c.strokeStyle = line; c.lineJoin = 'round'; }
+    if (d > 0 && item && ITEMS[item] && !o.ghost) { c.save(); c.translate(hx, hy); drawItem(c, s, item, seed); c.restore(); c.lineWidth = LW; c.strokeStyle = line; c.lineJoin = 'round'; }
     c.fillStyle = body; c.beginPath(); c.arc(hx, hy, s * 0.2, 0, 7); c.fill(); c.stroke();
+    if (!lo) { c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(hx - s * 0.06, hy - s * 0.07, s * 0.06, 0, 7); c.fill(); }
   }
-  if (!lo) { c.fillStyle = 'rgba(255,120,150,.55)'; for (const d of [-1, 1]) { c.beginPath(); c.ellipse(d * s * 0.58, s * 0.18, s * 0.2, s * 0.13, 0, 0, 7); c.fill(); } }
+  if (!lo) { c.fillStyle = 'rgba(255,105,135,.4)'; for (const d of [-1, 1]) { c.beginPath(); c.ellipse(d * s * 0.6, s * 0.3, s * 0.18, s * 0.11, 0, 0, 7); c.fill(); } }
   const f = o.face || 'smile', blink = !o.noblink && f === 'smile' && ((T + seed * 0.731) % 4.3) < 0.13;
-  c.strokeStyle = INK; c.fillStyle = INK; c.lineWidth = s * 0.1; c.lineCap = 'round';
+  c.strokeStyle = EYE; c.fillStyle = EYE; c.lineWidth = s * 0.085; c.lineCap = 'round';
   const lx = fx * s * 0.07, ly = fy * s * 0.05;
   for (const d of [-1, 1]) {
-    const ex = d * s * 0.34 + lx * 0.6, ey = -s * 0.08 + ly * 0.6;
-    if (f === 'laugh') { c.beginPath(); c.moveTo(ex - s * 0.16, ey + s * 0.05); c.lineTo(ex, ey - s * 0.1); c.lineTo(ex + s * 0.16, ey + s * 0.05); c.stroke(); }
-    else if (f === 'shock') { c.fillStyle = '#fff'; c.beginPath(); c.arc(ex, ey, s * 0.2, 0, 7); c.fill(); c.stroke(); c.fillStyle = INK; c.beginPath(); c.arc(ex + lx * 0.5, ey + ly * 0.5, s * 0.06, 0, 7); c.fill(); }
+    const ex = d * s * 0.36 + lx * 0.6, ey = s * 0.02 + ly * 0.6;
+    if (f === 'laugh') { c.beginPath(); c.moveTo(ex - s * 0.16, ey + s * 0.06); c.quadraticCurveTo(ex, ey - s * 0.18, ex + s * 0.16, ey + s * 0.06); c.stroke(); }
+    else if (f === 'shock') { c.fillStyle = '#fff'; c.beginPath(); c.arc(ex, ey, s * 0.21, 0, 7); c.fill(); c.stroke(); c.fillStyle = EYE; c.beginPath(); c.arc(ex + lx * 0.5, ey + ly * 0.5, s * 0.07, 0, 7); c.fill(); }
     else if (f === 'dizzy') { c.beginPath(); c.moveTo(ex - s * 0.12, ey - s * 0.12); c.lineTo(ex + s * 0.12, ey + s * 0.12); c.moveTo(ex + s * 0.12, ey - s * 0.12); c.lineTo(ex - s * 0.12, ey + s * 0.12); c.stroke(); }
-    else if (f === 'sad') { c.beginPath(); c.arc(ex, ey, s * 0.1, 0, 7); c.fill(); c.beginPath(); c.moveTo(ex - d * s * 0.18, ey - s * 0.24); c.lineTo(ex + d * s * 0.02, ey - s * 0.18); c.stroke(); }
-    else if (f === 'sleep') { c.beginPath(); c.arc(ex, ey - s * 0.04, s * 0.11, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke(); }
-    else if (f === 'love') { txt(c, '♥', ex, ey + s * 0.01, s * 0.4, '#ff3d6e'); c.fillStyle = INK; }
-    else if (f === 'angry') { c.beginPath(); c.arc(ex, ey + s * 0.02, s * 0.1, 0, 7); c.fill(); c.beginPath(); c.moveTo(ex + d * s * 0.18, ey - s * 0.27); c.lineTo(ex - d * s * 0.1, ey - s * 0.13); c.stroke(); }
-    else if (blink) { c.beginPath(); c.moveTo(ex - s * 0.12, ey); c.lineTo(ex + s * 0.12, ey); c.stroke(); }
-    else { c.beginPath(); c.arc(ex + lx * 0.4, ey + ly * 0.4, s * 0.12, 0, 7); c.fill(); if (!lo) { c.fillStyle = '#fff'; c.beginPath(); c.arc(ex + lx * 0.4 - s * 0.04, ey + ly * 0.4 - s * 0.05, s * 0.045, 0, 7); c.fill(); c.fillStyle = INK; } }
+    else if (f === 'sad') { c.beginPath(); c.ellipse(ex, ey + s * 0.02, s * 0.11, s * 0.13, 0, 0, 7); c.fill(); if (!lo) { c.fillStyle = '#fff'; c.beginPath(); c.arc(ex - s * 0.03, ey - s * 0.03, s * 0.04, 0, 7); c.fill(); c.fillStyle = EYE; } c.beginPath(); c.moveTo(ex - d * s * 0.2, ey - s * 0.3); c.lineTo(ex + d * s * 0.02, ey - s * 0.22); c.stroke(); }
+    else if (f === 'sleep') { c.beginPath(); c.arc(ex, ey - s * 0.02, s * 0.12, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke(); }
+    else if (f === 'love') { txt(c, '♥', ex, ey + s * 0.02, s * 0.44, '#ff3d6e'); c.fillStyle = EYE; }
+    else if (f === 'angry') { c.beginPath(); c.ellipse(ex, ey + s * 0.04, s * 0.11, s * 0.13, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(ex + d * s * 0.2, ey - s * 0.28); c.lineTo(ex - d * s * 0.1, ey - s * 0.14); c.stroke(); }
+    else if (blink) { c.beginPath(); c.moveTo(ex - s * 0.13, ey); c.lineTo(ex + s * 0.13, ey); c.stroke(); }
+    else { const px = ex + lx * 0.4, py = ey + ly * 0.4; c.beginPath(); c.ellipse(px, py, s * 0.135, s * 0.175, 0, 0, 7); c.fill(); if (!lo) { c.fillStyle = '#fff'; c.beginPath(); c.arc(px - s * 0.045, py - s * 0.065, s * 0.06, 0, 7); c.fill(); c.globalAlpha *= 0.85; c.beginPath(); c.arc(px + s * 0.05, py + s * 0.075, s * 0.03, 0, 7); c.fill(); c.globalAlpha /= 0.85; c.fillStyle = EYE; } }
   }
-  if (f === 'laugh') { c.fillStyle = '#c2313e'; c.beginPath(); c.arc(lx * 0.5, s * 0.22, s * 0.3, 0, Math.PI); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#ff8fa3'; c.beginPath(); c.arc(lx * 0.5, s * 0.42, s * 0.14, Math.PI, 0); c.fill(); }
-  else if (f === 'shock') { c.beginPath(); c.ellipse(lx * 0.5, s * 0.36, s * 0.1, s * 0.14, 0, 0, 7); c.fill(); }
-  else if (f === 'sleep') { c.beginPath(); c.ellipse(lx * 0.5, s * 0.34, s * 0.06, s * 0.07, 0, 0, 7); c.fill(); }
-  else if (f === 'dizzy' || f === 'sad' || f === 'angry') { c.beginPath(); c.arc(lx * 0.5, s * 0.44, s * 0.16, 1.15 * Math.PI, 1.85 * Math.PI); c.stroke(); }
-  else { c.beginPath(); c.arc(lx * 0.5, s * 0.22, s * 0.2, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke(); }
+  if (f === 'laugh') { c.fillStyle = '#c2313e'; c.beginPath(); c.arc(lx * 0.5, s * 0.26, s * 0.26, 0, Math.PI); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#ff8fa3'; c.beginPath(); c.arc(lx * 0.5, s * 0.44, s * 0.12, Math.PI, 0); c.fill(); }
+  else if (f === 'shock') { c.beginPath(); c.ellipse(lx * 0.5, s * 0.4, s * 0.09, s * 0.13, 0, 0, 7); c.fill(); }
+  else if (f === 'sleep') { c.beginPath(); c.ellipse(lx * 0.5, s * 0.36, s * 0.06, s * 0.07, 0, 0, 7); c.fill(); }
+  else if (f === 'dizzy' || f === 'sad' || f === 'angry') { c.beginPath(); c.arc(lx * 0.5, s * 0.48, s * 0.14, 1.15 * Math.PI, 1.85 * Math.PI); c.stroke(); }
+  else { c.beginPath(); c.arc(lx * 0.5, s * 0.2, s * 0.13, 0.12 * Math.PI, 0.88 * Math.PI); c.stroke(); }
   c.lineCap = 'butt';
   if (f === 'dizzy') for (let k = 0; k < 3; k++) { const a = T * 5 + k * 2.09; txt(c, '★', Math.cos(a) * s * 0.9, -s * 1.15 + Math.sin(a) * s * 0.25, s * 0.4, '#ffd400', 'center', INK); }
   if (o.hat) hat(c, s, o.hat);
@@ -596,7 +619,7 @@ function drawRed(c, S) {
     const [x, y, s, rank] = ps[id], pl = S.players[id]; if (!pl) return;
     const d = lerpTo(S.disp, id, x, y, 0.35);
     if (s === 'out') {
-      const k = Math.min(1, ((S.fallT[id] = S.fallT[id] || t), t - S.fallT[id]) / 0.9), hue = (pl.c * 47) % 360;
+      const k = Math.min(1, ((S.fallT[id] = S.fallT[id] || t), t - S.fallT[id]) / 0.9), hue = charHue(pl.c);
       if (k < 1) for (let n = 0; n < 24; n++) { const a = n * 2.4, r = 6 + k * (40 + (n % 5) * 14); c.fillStyle = `hsla(${hue},85%,${55 + n % 3 * 10}%,${1 - k * 0.75})`; c.fillRect(d.x + Math.cos(a) * r - 6, d.y + Math.sin(a) * r - 6 + k * k * 30, 12, 12); }
       drawChar(c, d.x, d.y, 20, pl.c, { ghost: true, face: 'dizzy', alpha: 0.55 });
       txt(c, nameOf(pl), d.x, d.y + 40, 18, '#888', 'center', '#fff');

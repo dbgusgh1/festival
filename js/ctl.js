@@ -2,7 +2,7 @@
    - 전광판(교실 화면)에는 버튼·정답이 보이지 않게, 진행은 조종판 창이나 선생님 폰에서 한다.
    - 조종판이 연결되어 있으면 전광판의 ⚙ 서랍은 숨고, 정답 고르기 같은 비밀 정보도 서랍에 그리지 않는다. */
 function buildControl(root, ctx) {
-  const o = { practice: false, src: 'default', n: 0, auto: true, theme: '', collide: true, nteams: 4, mode: 'race', k: 3, spots: 0, lv: 2, time: 0, rev: 1, tight: 0, snowdur: 0 };
+  const o = { practice: false, src: 'default', n: 0, auto: true, theme: '', collide: true, nteams: 4, mode: 'race', k: 3, spots: 0, lv: 2, time: 0, rev: 1, tight: 0, snowdur: 0, solodur: 0 };
   const send = ctx.send, S = ctx.S;
   const btn = (t, fn, cls) => el('button', { class: 'b ' + (cls || ''), text: t, onclick: fn });
   const h = t => el('h3', { text: t });
@@ -46,6 +46,7 @@ function buildControl(root, ctx) {
       lab('땅따먹기 맵', sel('theme', [['', '무작위'], ['city', '흑백 도시'], ['desert', '사막'], ['sea', '바닷속'], ['night', '밤하늘']])),
       lab('지렁이 충돌', sel('collide', [['true', '켜기'], ['false', '끄기']])),
       lab('눈싸움 한 판', sel('snowdur', [[0, '기본 5분'], [180, '3분'], [300, '5분'], [420, '7분']])),
+      lab('지뢰·붕어빵·벽돌·줄다리기 시간', sel('solodur', [[0, '기본(3분 · 줄다리기 2분)'], [120, '2분'], [180, '3분'], [240, '4분'], [300, '5분']])),
       lab('틀린 곳', sel('spots', [[0, '난이도대로'], [3, '3곳'], [5, '5곳'], [7, '7곳']])),
       lab('구슬 경주', sel('mode', [['race', '경주 모드'], ['lottery', '행운 추첨']])), lab('당첨 인원', kIn)])]);
 
@@ -136,6 +137,11 @@ function buildControl(root, ctx) {
     const P = S.pub || {}, ids = Object.keys(S.players || {}).filter(id => S.players[id] && S.players[id].c);
     const g = GAMES[P.gid], where = { lobby: '입장 대기', map: '지도에서 여행지 고르는 중', fly: '이동 중', game: g ? g.place + ' · ' + g.name + (P.lv ? ' · 난이도 ' + LVNAME[P.lv] : '') : '', end: '행사 마침' }[P.scene] || '';
     status.textContent = `방 ${ctx.code} · ${ids.length}명 · ${where}` + (P.practice && P.scene === 'game' ? ' · 연습판' : '');
+    // v4.9 연결 지연: 폰이 20초에 한 번 잰 값(players/id/lg = [서버 왕복 ms, 교실→폰 ms])을 모아 한 줄로 보여 준다
+    { const L = ids.map(id => ({ id, v: S.players[id].lg })).filter(o => o.v && o.v[0] > 0 && !S.players[o.id].bot);
+      if (L.length) { const rt = L.map(o => o.v[0]).sort((a, b) => a - b), dn = L.map(o => o.v[1] || 0).sort((a, b) => a - b), med = a => a[a.length >> 1], worst = L.reduce((a, b) => (b.v[0] > a.v[0] ? b : a));
+        const feel = Math.round(med(rt) + med(dn) + 90), tag = feel < 250 ? '좋음' : feel < 400 ? '보통' : '느림';
+        status.textContent += `\n📶 폰↔서버 왕복 ${med(rt)}ms · 교실→폰 ${med(dn)}ms · 누른 뒤 보이기까지 약 ${feel}ms (${tag}) · 가장 느린 폰 ${pgName(worst.id)} ${worst.v[0]}ms (${L.length}대)`; status.style.whiteSpace = 'pre-line'; } }
     show(lobby, P.scene === 'lobby'); show(dest, P.scene === 'map' || P.scene === 'game' || P.scene === 'end'); show(bRestart, P.scene === 'game' && !!GAMES[P.gid]);
     show(game, P.scene === 'game'); show(fin, P.scene !== 'lobby'); show(more, P.scene === 'map' || P.scene === 'lobby' || (P.scene === 'game' && P.ph === 'result') || P.scene === 'end');
     const ts = P.tsel || {}; if (ts.on && ts.n && document.activeElement !== nSel && String(ts.n) !== nSel.value) { o.nteams = ts.n; nSel.value = String(ts.n); }

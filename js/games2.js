@@ -599,12 +599,12 @@ const GAMEDEF = {
       }
       c.drawImage(g.mini, 40, 20);
       const mpos = (x, y) => { const k = Math.min(cols - 1, Math.floor(y / part)); return [40 + k * (cw + 12) + x * ms, 20 + (y - k * part) * ms]; };
-      sim.b.forEach(b => { const pl = players[b.id], [mx, my] = mpos(b.x, Math.min(b.y, FIN)); c.fillStyle = pl ? `hsl(${(pl.c * 47) % 360} 85% 55%)` : '#999'; c.beginPath(); c.arc(mx, my, 3, 0, 7); c.fill(); });
+      sim.b.forEach(b => { const pl = players[b.id], [mx, my] = mpos(b.x, Math.min(b.y, FIN)); c.fillStyle = pl ? `hsl(${charHue(pl.c)} 85% 55%)` : '#999'; c.beginPath(); c.arc(mx, my, 3, 0, 7); c.fill(); });
       { const [vx, vy] = mpos(0, g.cam); c.strokeStyle = '#e63946'; c.lineWidth = 3; c.strokeRect(vx, vy, cw, 900 / sc * ms); }
       // 가운데 큰 화면
       c.save(); c.beginPath(); c.rect(ox, 0, CW * sc, 900); c.clip();
       drawCourse(sc, ox, oy, false, g.cam - 50, g.cam + 900 / sc + 50);
-      sim.b.forEach(b => { if (b.fin) return; const pl = players[b.id], x = ox + b.x * sc, y = oy + b.y * sc; if (y < -40 || y > 940) return; const hue = pl ? (pl.c * 47) % 360 : 0; c.fillStyle = `hsl(${hue} 85% 60%)`; c.beginPath(); c.arc(x, y, BR * sc, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = `hsl(${hue} 55% 30%)`; c.stroke(); c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(x - 4, y - 4, 4, 0, 7); c.fill(); if (pl) txt(c, nameOf(pl), x, y - 22, 16, '#222', 'center', '#fff'); });
+      sim.b.forEach(b => { if (b.fin) return; const pl = players[b.id], x = ox + b.x * sc, y = oy + b.y * sc; if (y < -40 || y > 940) return; const hue = pl ? charHue(pl.c) : 0; c.fillStyle = `hsl(${hue} 85% 60%)`; c.beginPath(); c.arc(x, y, BR * sc, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = `hsl(${hue} 55% 30%)`; c.stroke(); c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(x - 4, y - 4, 4, 0, 7); c.fill(); if (pl) txt(c, nameOf(pl), x, y - 22, 16, '#222', 'center', '#fff'); });
       const now = performance.now(); g.pops = (g.pops || []).filter(p => now - p.t < 1100);
       g.pops.forEach(p => { const k = (now - p.t) / 1100; c.globalAlpha = 1 - k * k; txt(c, p.text, ox + p.x * sc, oy + p.y * sc - 20 - k * 50, p.sz, p.col, 'center', '#fff'); c.globalAlpha = 1; });
       c.restore(); c.strokeStyle = '#2b2118'; c.lineWidth = 6; c.strokeRect(ox, 0, CW * sc, 900);

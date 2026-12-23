@@ -456,3 +456,72 @@ body.own3 #pv, body.own3 #pmsg, body.own3 #pact { display: none; }
   .pg-watch { grid-column: 3; grid-row: 2 / 4; height: auto; } .pg-wrow { flex-direction: column; }
 }
 @media (max-height: 640px) and (orientation: portrait) { .pg-ctrl, .pg-watch { height: 118px; } .pg-stick { width: 100px; height: 100px; } .pg-stick:before { font-size: 84px; } .pg .pg-bomb { height: 72px; font-size: 30px; } }
+
+/* ═══ v4.7 혼자 하는 게임(실시간 아님): 🏜 지뢰 찾기 · 🐟 붕어빵 타이쿤 — 폰 입력 칸(#pask)을 통째로 쓰고 아래 글자 칸은 숨긴다 ═══ */
+body.askfull #pmsg { display: none; }
+#pask.full { padding: 0; gap: 0; justify-content: flex-start; align-items: stretch; user-select: none; -webkit-user-select: none; }
+.sover { color: #2b2118; position: absolute; left: 6%; right: 6%; top: 50%; transform: translateY(-50%); z-index: 5; background: #fff; border: 4px solid #2b2118; border-radius: 22px; box-shadow: 0 8px 0 rgba(43,33,24,.85); padding: 18px 14px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.sover .big { font-size: 28px; } .sover .sub { font-size: 17px; color: #555; line-height: 1.35; } .sover .b { font-size: 22px; padding: 12px 26px; }
+/* 지뢰 찾기 */
+#pask.mine { background: #b9bfc9; }
+.mnbar { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px; background: #2b2118; color: #fff; font-size: 16px; align-items: center; justify-content: center; }
+.mnbar span { background: #111; border-radius: 8px; padding: 3px 8px; white-space: nowrap; } .mnbar b { font-weight: 400; color: #ff5a4d; font-variant-numeric: tabular-nums; }
+.mnbar .sc b { color: #ffd400; } .mnbar .bs b { color: #7ee08a; } .mnbar .lf b { color: #fff; }
+.mnwrap { flex: 1; min-height: 0; position: relative; } .mncv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.mnmode { display: flex; gap: 8px; padding: 8px 8px 4px; }
+.mnmode button { flex: 1; font: inherit; font-size: 20px; padding: 12px 4px; border: 3px solid #2b2118; border-radius: 14px; background: #eef0f3; color: #2b2118; box-shadow: 0 4px 0 #2b2118; }
+.mnmode button.on { background: #ffd400; transform: translateY(2px); box-shadow: 0 2px 0 #2b2118; }
+.mnhint { text-align: center; font-size: 13px; color: #3a3f47; padding: 2px 6px 8px; }
+/* 붕어빵 타이쿤 */
+#pask.bung { background: linear-gradient(#3a2416, #5a3722 60%, #2c1b10); padding: 6px 8px 8px; gap: 6px; color: #fff; }
+.bgtop { display: flex; gap: 8px; align-items: center; background: #1b2550; border: 2px solid #0e1533; border-radius: 16px; padding: 6px 10px; }
+.bgico { font-size: 34px; } .bginfo { flex: 1; min-width: 0; }
+.bginfo .l1 { font-size: 13px; color: #cfd8ff; } .bginfo .l2 { font-size: 22px; line-height: 1.1; } .bginfo .l2 em { color: #ffc93c; font-style: normal; margin-right: 5px; } .bginfo .l2 b { font-weight: 400; }
+.bgbar { height: 8px; background: #0b1030; border-radius: 6px; overflow: hidden; margin: 3px 0 2px; } .bgbar i { display: block; height: 100%; width: 0; background: #ffb21c; border-radius: 6px; } .bgbar i.ok { background: #35c76a; }
+.bginfo .l3 { font-size: 12px; color: #e7ebff; }
+.bgclock { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.bgring { --p: 360deg; width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(#ffb21c var(--p), #0b1030 0); display: grid; place-items: center; }
+.bgring b { width: 36px; height: 36px; border-radius: 50%; background: #1b2550; display: grid; place-items: center; font-weight: 400; font-size: 17px; }
+.bghearts { font-size: 12px; color: #ff6b8a; letter-spacing: 1px; } .bghearts.hit { animation: bgshake .4s; }
+@keyframes bgshake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.bgcust { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 0 4px; }
+.bgcust .cu { --p: 360deg; --c: #35c76a; position: relative; width: 48px; height: 48px; border-radius: 50%; background: conic-gradient(var(--c) var(--p), rgba(255,255,255,.25) 0); display: grid; place-items: center; flex: none; }
+.bgcust .cu span { width: 40px; height: 40px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 26px; }
+.bgcust .cu b { position: absolute; right: -10px; bottom: -4px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 10px; font-size: 14px; font-weight: 400; padding: 0 5px; }
+.bgcust .cuwait { font-size: 14px; color: #f0d9c4; }
+.bgmain { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.bgfire { width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.bgfire .flame { font-size: 24px; line-height: 1; } .bgfire.low .flame { opacity: .35; } .bgfire.high .flame { animation: bgshake .25s infinite; }
+.bgfire .tube { flex: 1; width: 36px; position: relative; background: #1a120c; border: 3px solid #c9a27a; border-radius: 18px; overflow: hidden; }
+.bgfire .tube i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#ff4d2e, #ff9a2e 60%, #ffd24a); }
+.bgfire.low .tube i { background: #7c8798; } .bgfire.high .tube i { background: linear-gradient(#fff, #ff2e2e 30%, #ff7a2e); }
+.bgfire .tube u { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed rgba(255,255,255,.75); }
+.bgfl { font-size: 12px; text-align: center; white-space: nowrap; } .bgfire.low .bgfl { color: #9fc5ff; } .bgfire.high .bgfl { color: #ff8a7a; }
+.bggrill { flex: 1; min-width: 0; position: relative; } .bgcv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.bghint { align-self: center; background: #fff4dc; color: #2b2118; border-radius: 16px; padding: 5px 14px; font-size: 14px; text-align: center; min-height: 28px; max-width: 100%; }
+.bgbtns { display: flex; gap: 8px; height: 84px; }
+.bgbtns > * { flex: 1; border-radius: 16px; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; border: 0; color: #fff; }
+.bgbtns .bf { background: linear-gradient(#ff7a3d, #e8421c); box-shadow: 0 5px 0 #9c2a10; font-size: 18px; } .bgbtns .bf span { font-size: 26px; line-height: 1; } .bgbtns .bf b, .bgbtns .bv b { font-weight: 400; }
+.bgbtns .bf.hit { animation: bgpress .12s; } @keyframes bgpress { 50% { transform: translateY(4px); } }
+.bgbtns .bs { background: #f6ead2; color: #2b2118; box-shadow: 0 5px 0 #b9a47c; flex: .85; } .bgbtns .bs b { font-size: 22px; font-weight: 400; } .bgbtns .bs span { font-size: 13px; color: #7a6a4c; }
+.bgbtns .bv { background: linear-gradient(#5aa9ff, #2b7fe0); box-shadow: 0 5px 0 #1a56a3; font-size: 18px; opacity: .8; } .bgbtns .bv.go { opacity: 1; animation: bgglow 1s infinite; } .bgbtns .bv span { font-size: 18px; }
+@keyframes bgglow { 50% { filter: brightness(1.2); } }
+.bgbtns .bv em { position: absolute; right: -4px; top: -8px; background: #ff3b5c; border: 2px solid #fff; border-radius: 12px; min-width: 24px; text-align: center; font-style: normal; font-size: 15px; padding: 0 4px; }
+@media (max-height: 560px) { .bgbtns { height: 60px; } .bgcust { min-height: 40px; } .bgcust .cu { width: 38px; height: 38px; } .bgcust .cu span { width: 31px; height: 31px; font-size: 20px; } .mnhint { display: none; } .mnmode button { padding: 6px 4px; font-size: 17px; } }
+
+/* ═══ v4.8 모둠 대항: 🏰 모둠 벽돌 깨기 · 🪢 모둠 줄다리기 (폰 화면) ═══ */
+#pask.brick, #pask.tug { background: #0d1230; color: #fff; padding: 6px 8px 8px; gap: 6px; }
+.bkbar { display: flex; gap: 6px; align-items: center; justify-content: space-between; background: rgba(8,11,36,.85); border: 3px solid #fff; border-radius: 14px; padding: 5px 8px; font-size: 16px; }
+.bkbar .tm { color: #0a0e2a; border-radius: 9px; padding: 2px 9px; } .bkbar b { font-weight: 400; color: #ffd400; font-variant-numeric: tabular-nums; }
+.bkwrap { flex: 1; min-height: 0; position: relative; } .bkcv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.bkslide { position: relative; height: 76px; border-radius: 18px; background: #1b2566; border: 3px solid #4a5ad0; display: flex; align-items: flex-start; justify-content: center; touch-action: none; }
+.bkslide span { font-size: 13px; color: #c7d0ff; margin-top: 5px; } .bkslide i { position: absolute; top: 26px; width: 60px; height: 40px; margin-left: -30px; border-radius: 14px; background: #fff; box-shadow: 0 5px 0 #8a93c9; }
+#pask.tug { background: linear-gradient(#8fd3ff, #d9f1ff 38%, #7cc75c 38%, #5fae48); color: #2b2118; }
+.tgpos { display: flex; align-items: center; gap: 6px; font-size: 13px; } .tgbarw { flex: 1; height: 18px; border-radius: 10px; background: #fff; border: 3px solid #2b2118; position: relative; overflow: hidden; }
+.tgbarw i { position: absolute; left: 0; top: 0; bottom: 0; background: #ffd400; } .tgbarw u { position: absolute; top: -3px; bottom: -3px; width: 6px; margin-left: -3px; background: #e63946; }
+.tgmsg { text-align: center; font-size: 20px; min-height: 28px; } .tgmid { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
+.tgbtn { width: min(78vw, 46vh); height: min(78vw, 46vh); border-radius: 50%; border: 6px solid #2b2118; background: var(--c); color: #fff; font: inherit; font-size: 54px; box-shadow: 0 12px 0 var(--d), 0 18px 0 #2b2118; display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
+.tgbtn small { font-size: 18px; opacity: .9; } .tgbtn b { font-weight: 400; }
+.tgbtn.gold { background: #ffd400; color: #2b2118; text-shadow: none; box-shadow: 0 12px 0 #a87800, 0 18px 0 #2b2118, 0 0 0 10px rgba(255,255,255,.7); }
+.tgbtn.hit { animation: tgpress .09s; } @keyframes tgpress { 50% { transform: translateY(9px) scale(.97); } } .tgbtn.off { filter: grayscale(.7); opacity: .7; }
+.tghint { text-align: center; font-size: 15px; background: rgba(255,255,255,.8); border-radius: 12px; padding: 5px; }

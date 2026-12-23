@@ -25,7 +25,9 @@ function fitGrid(g, cols, rows, ratio) {
 
 function renderAsk(root, a, env) {
   root.onpointerdown = null; root.style.background = '';
+  if (window.ASKX && window.ASKX[a.type]) return window.ASKX[a.type](root, a, env);   // v4.7: 다른 파일이 넣은 입력 화면(지뢰 찾기 mine · 붕어빵 bung) — 화면을 통째로 직접 그린다(마감 신호 때도 그대로 이어 감)
   root.className = 'ask';
+  document.body.classList.remove('askfull');
   if (a.type === 'tap') {
     root.className = 'ask tap'; root.style.background = env.teamColor || TAP_THEME[a.theme] || '#000';
     const hint = el('div', { class: 'thint', text: a.hint || '' });
@@ -91,7 +93,7 @@ function renderAsk(root, a, env) {
   root.replaceChildren(cv, el('div', { class: 'alab', text: a.label || '' }));
   const c = cv.getContext('2d');
   cv.onpointerdown = () => env.emote && env.emote();   // 기다리는 동안 내 캐릭터를 누르면 이모션
-  requestAnimationFrame(function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 300, 300); if (env.marble) { c.fillStyle = `hsl(${(env.c * 47) % 360} 85% 60%)`; c.beginPath(); c.arc(150, 150, 120, 0, 7); c.fill(); c.lineWidth = 8; c.strokeStyle = '#2b2118'; c.stroke(); }
+  requestAnimationFrame(function l(ms) { if (!cv.isConnected) return; c.clearRect(0, 0, 300, 300); if (env.marble) { c.fillStyle = `hsl(${charHue(env.c)} 85% 60%)`; c.beginPath(); c.arc(150, 150, 120, 0, 7); c.fill(); c.lineWidth = 8; c.strokeStyle = '#2b2118'; c.stroke(); }
     const s = env.marble ? 70 : 90, co = { face: 'smile', hat: env.hat, bob: -Math.abs(Math.sin(ms / 250)) * 12, name: env.marble ? env.name : null }, em = env.emo && env.emo();
     if (emoteOn(em, Net.now())) { co.bob = 0; co.emoName = false; drawEmote(c, 150, 170, s * 0.85, env.c, co, em.i, (Net.now() - em.t) / 1000 / EMOTE_DUR); } else drawChar(c, 150, 160, s, env.c, co);
     requestAnimationFrame(l); });
