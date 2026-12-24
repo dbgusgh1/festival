@@ -495,7 +495,7 @@ body.askfull #pmsg { display: none; }
 .bgring b { width: 36px; height: 36px; border-radius: 50%; background: #1b2550; display: grid; place-items: center; font-weight: 400; font-size: 17px; }
 .bghearts { font-size: 12px; color: #ff6b8a; letter-spacing: 1px; } .bghearts.hit { animation: bgshake .4s; }
 @keyframes bgshake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-.bgcust { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 0 4px; }
+.bgcust { display: flex; gap: 9px; align-items: center; min-height: 52px; padding: 0 4px; }
 .bgcust .cu { --p: 360deg; --c: #35c76a; position: relative; width: 48px; height: 48px; border-radius: 50%; background: conic-gradient(var(--c) var(--p), rgba(255,255,255,.25) 0); display: grid; place-items: center; flex: none; }
 .bgcust .cu span { width: 40px; height: 40px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 26px; }
 .bgcust .cu b { position: absolute; right: -10px; bottom: -4px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 10px; font-size: 14px; font-weight: 400; padding: 0 5px; }

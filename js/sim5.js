@@ -54,11 +54,11 @@
   }
 
   /* ═════ 붕어빵 타이쿤 ═════ */
-  const BUNG = { T: 180, hearts: 5, money: 150, batter: 5, price: 30, gold: 50, tip: 10, molds: 15, lo: 15, hi: 80, stoke: 14, side: 5, flipWin: 5, doneWin: 6, goldWin: 2, loan: 30 };
+  const BUNG = { T: 180, hearts: 5, money: 150, batter: 5, price: 30, gold: 50, tip: 10, molds: 15, lo: 15, hi: 80, stoke: 14, side: 5, flipWin: 5, doneWin: 6, goldWin: 2, loan: 30, calm: 12 };
   const BUNG_LV = [null,
-    { goal: 700, decay: 5, gap: [7, 10], pat: 30, ord: 2, cust: 2 },
-    { goal: 1350, decay: 7, gap: [5, 8], pat: 24, ord: 3, cust: 3 },
-    { goal: 1800, decay: 9, gap: [4, 6.5], pat: 19, ord: 4, cust: 3 }];
+    { goal: 1500, decay: 5, gap: [2.4, 3.8], pat: 48, ord: 2, cust: 5 },
+    { goal: 2200, decay: 7, gap: [2, 3.2], pat: 40, ord: 3, cust: 6 },
+    { goal: 2600, decay: 9, gap: [1.8, 3], pat: 38, ord: 4, cust: 6 }];
   /* 틀 상태 s: 0 빈 틀 · 1 반죽(팥 기다림) · 2 앞면 굽는 중 · 3 뒤집을 때 · 4 뒷면 굽는 중 · 5 다 익음 · 6 탐 */
   class Bung {
     constructor(lv, seed, left) {
@@ -66,7 +66,7 @@
       this.left = left == null ? BUNG.T : left; this.t = 0;
       this.money = BUNG.money; this.earned = 0; this.sold = 0; this.soldGold = 0; this.hearts = BUNG.hearts; this.fire = 60;
       this.molds = []; for (let i = 0; i < BUNG.molds; i++) this.molds.push({ s: 0, p: 0, o: 0, good: 1 });
-      this.stock = 0; this.gold = 0; this.cust = []; this.cid = 0; this.next = 2.5; this.over = null; this.ev = [];
+      this.stock = 0; this.gold = 0; this.cust = []; this.cid = 0; this.next = 0.6; this.over = null; this.ev = [];
     }
     zone() { return this.fire < BUNG.lo ? -1 : this.fire > BUNG.hi ? 1 : 0; }
     step(dt) {
@@ -78,14 +78,16 @@
         if (m.s === 2 || m.s === 4) { m.p += cook * dt; if (m.p >= 1) { m.p = 0; m.o = 0; m.s++; } }
         else if (m.s === 3 || m.s === 5) { m.o += burn * dt; if (m.o >= (m.s === 3 ? BUNG.flipWin : BUNG.doneWin)) { m.s = 6; this.ev.push({ t: 'burn', i }); } }
       });
-      this.next -= dt;
+      // v5.0.1 손님이 끊이지 않게: 줄이 비면 3배 빨리 오고, 줄이 길어질수록 조금씩 천천히 온다(손이 느린 친구 가게가 금방 닫히지 않게)
+      const line = this.cust.length; this.next -= dt * (line === 0 ? 3 : line <= 2 ? 1 : 2 / line);
       if (this.next <= 0) {
-        if (this.cust.length < this.cf.cust) { const n = 1 + ((this.r() * this.cf.ord) | 0); this.cust.push({ id: ++this.cid, f: (this.r() * 8) | 0, n, t: this.cf.pat, T: this.cf.pat }); this.ev.push({ t: 'come', n }); }
+        if (line < this.cf.cust) { const n = 1 + ((this.r() * this.cf.ord) | 0); this.cust.push({ id: ++this.cid, f: (this.r() * 8) | 0, n, t: this.cf.pat, T: this.cf.pat }); this.ev.push({ t: 'come', n }); }
         this.next = this.cf.gap[0] + this.r() * (this.cf.gap[1] - this.cf.gap[0]);
       }
       for (let k = this.cust.length - 1; k >= 0; k--) {
         const c = this.cust[k]; c.t -= dt;
-        if (c.t <= 0) { this.cust.splice(k, 1); this.hearts--; this.ev.push({ t: 'leave' }); if (this.hearts <= 0) { this.hearts = 0; this.over = 'closed'; return; } }
+        if (c.t <= 0) { this.cust.splice(k, 1); this.hearts--; this.ev.push({ t: 'leave' }); if (this.hearts <= 0) { this.hearts = 0; this.over = 'closed'; return; }
+          this.cust.forEach(o => (o.t = Math.min(o.T, o.t + BUNG.calm))); this.next = Math.max(this.next, 3); }   // 한 명이 가 버리면 남은 손님은 조금 더 기다려 준다(하트가 연달아 깎이지 않게)
       }
       // 돈도 붕어빵도 없으면 더 할 수 있는 일이 없다 → 이웃 가게가 조금 빌려준다
       if (this.money < BUNG.batter && !this.stock && !this.gold && !this.molds.some(m => m.s >= 1 && m.s <= 5)) { this.money += BUNG.loan; this.ev.push({ t: 'loan', v: BUNG.loan }); }
