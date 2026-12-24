@@ -499,6 +499,25 @@ body.askfull #pmsg { display: none; }
 .bgcust .cu { --p: 360deg; --c: #35c76a; position: relative; width: 48px; height: 48px; border-radius: 50%; background: conic-gradient(var(--c) var(--p), rgba(255,255,255,.25) 0); display: grid; place-items: center; flex: none; }
 .bgcust .cu span { width: 40px; height: 40px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 26px; }
 .bgcust .cu b { position: absolute; right: -10px; bottom: -4px; background: #fff; color: #2b2118; border: 2px solid #2b2118; border-radius: 10px; font-size: 14px; font-weight: 400; padding: 0 5px; }
+/* 손님 화면(v5.0.5) */
+.bgsell { display: none; } #pask.bung.selling .bgsell { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 8px; } #pask.bung.selling > :is(.bgcust, .bgmain, .bghint, .bgbtns) { display: none; }
+.bgsell .sbk { font: inherit; font-size: 18px; color: #fff; background: #8a4b22; border: 3px solid #f0c79a; border-radius: 14px; padding: 9px; } .bgsell .sbk.warn { background: #e8421c; animation: bgglow .7s infinite; }
+.bgsell .shint { text-align: center; font-size: 15px; color: #ffe9c9; min-height: 20px; }
+.sgrid { flex: 1; min-height: 0; display: grid; grid-template: repeat(2, 1fr) / repeat(3, 1fr); gap: 8px; }
+.scard { font: inherit; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; background: linear-gradient(#fff8e6, #ffe3b0); border: 4px solid #2b2118; border-radius: 18px; padding: 6px 5px; touch-action: none; box-shadow: 0 5px 0 #1c110a; }
+.scard.empty { background: rgba(255,255,255,.07); border: 3px dashed rgba(255,255,255,.25); box-shadow: none; } .scard.hurry { border-color: #e63946; animation: bgshake .4s infinite; }
+.scard .sf { font-size: clamp(40px, 9vh, 72px); line-height: 1.05; } .scard .so { font-size: 15px; color: #2b2118; min-height: 26px; display: flex; flex-wrap: wrap; justify-content: center; text-align: center; } .scard .so u { text-decoration: none; font-size: 20px; opacity: .28; filter: grayscale(1); } .scard .so u.on { opacity: 1; filter: none; }
+.scard .spt { width: 88%; height: 9px; background: rgba(0,0,0,.18); border-radius: 6px; overflow: hidden; } .scard.empty .spt { visibility: hidden; } .scard .spt i { display: block; height: 100%; border-radius: 6px; }
+.scard.hit .sf { animation: bghop .3s; } @keyframes bghop { 40% { transform: translateY(-10px) scale(1.12); } }
+.s3d { flex: 1; min-height: 0; position: relative; border-radius: 16px; overflow: hidden; border: 3px solid #f0c79a; background: #1a2450; touch-action: none; } .s3d.hidden, .sgrid.hidden { display: none; } .g3cv { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; } .s3b { position: absolute; inset: 0; pointer-events: none; }
+.s3u { position: absolute; transform: translate(-50%, -100%); background: #fff; border: 2.5px solid #2b2118; border-radius: 13px; padding: 2px 6px 4px; min-width: 50px; z-index: 2; } .s3u:after { content: ""; position: absolute; left: 50%; bottom: -8px; margin-left: -6px; border: 6px solid transparent; border-top-color: #2b2118; border-bottom: 0; } .s3u.back { z-index: 1; transform: translate(-50%, -100%) scale(.8); transform-origin: 50% 100%; } .s3u.hurry { border-color: #e63946; background: #ffe3e3; }
+.s3u .so { display: flex; justify-content: center; } .s3u .so u { text-decoration: none; font-size: 15px; line-height: 1.25; opacity: .32; filter: grayscale(1); } .s3u .so u.on { opacity: 1; filter: none; } .s3u .spt { height: 6px; background: rgba(0,0,0,.16); border-radius: 4px; overflow: hidden; } .s3u .spt i { display: block; height: 100%; }
+.s3f { position: absolute; width: 110px; margin-left: -55px; height: 60px; z-index: 3; } .s3f .sfly { font-size: 21px; }
+.sfly { position: absolute; left: 0; right: 0; top: 46%; text-align: center; font-style: normal; font-size: 18px; color: #c2410c; text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 4px #fff; pointer-events: none; animation: bgfly .8s forwards; } @keyframes bgfly { to { transform: translateY(-46px); opacity: 0; } }
+.bgsell .stray { background: #f6ead2; color: #2b2118; border-radius: 14px; font-size: 20px; text-align: center; padding: 10px; box-shadow: 0 4px 0 #b9a47c; }
+@media (orientation: landscape) and (max-height: 560px) {   /* 가로로 눕힌 폰: 손님 장면을 화면 가득, 단추·개수는 그 위에 얹는다 */
+  #pask.bung.selling > .bgtop, .bgsell .shint { display: none; } .bgsell { position: relative; } .bgsell .sbk { position: absolute; left: 10px; bottom: 12px; z-index: 5; font-size: 16px; padding: 7px 12px; } .bgsell .stray { position: absolute; right: 10px; bottom: 12px; z-index: 5; font-size: 16px; padding: 7px 12px; } .sgrid { grid-template: 1fr / repeat(6, 1fr); padding-bottom: 52px; }
+}
 .bgcust .cuwait { font-size: 14px; color: #f0d9c4; }
 .bgmain { flex: 1; min-height: 0; display: flex; gap: 8px; }
 .bgfire { width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; }

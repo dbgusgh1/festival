@@ -68,11 +68,40 @@ ASKX.bung = function (root, a, env) {
   const sN = el('b'), sG = el('span'), badge = el('em', { class: 'hidden' });
   const bFire = el('button', { class: 'bf' }, [el('span', { text: '🔥' }), el('b', { text: '불 지피기' })]), bStock = el('div', { class: 'bs' }, [sN, sG]), bServe = el('button', { class: 'bv' }, [el('b', { text: '손님에게' }), el('span', { text: '▶' }), badge]);
   const oBig = el('div', { class: 'big' }), oSub = el('div', { class: 'sub' }), oBtn = el('button', { class: 'b pri', text: '가게 다시 열기' }), over = el('div', { class: 'sover hidden' }, [oBig, oSub, oBtn]);
-  root.replaceChildren(top, custBox, el('div', { class: 'bgmain' }, [fire, el('div', { class: 'bggrill' }, [cv])]), hint, el('div', { class: 'bgbtns' }, [bFire, bStock, bServe]), over);
+  /* v5.0.5 손님 화면: 「손님에게 ▶」를 누르면 열린다. 손님을 누를 때마다 붕어빵을 하나씩 건넨다. 불판은 뒤에서 계속 구워진다(할 일이 생기면 위 단추에 표시) */
+  const sBack = el('button', { class: 'sbk' }), sTray = el('div', { class: 'stray' }), sHint = el('div', { class: 'shint' }), sGrid = el('div', { class: 'sgrid' }), s3 = el('div', { class: 's3d hidden' }), s3b = el('div', { class: 's3b' }), bub = {}, slots = [null, null, null, null, null, null];
+  const sell = el('div', { class: 'bgsell' }, [sBack, sHint, sGrid, s3, sTray]);
+  BUNG3D.load().then(W => { if (W && !W.warmed) { W.warmed = true; try { W.warm(); } catch (e) { console.warn(e); } } });   // 게임이 시작될 때 미리 받아 둔다(약 0.8MB)
+  const cards = slots.map((_, k) => { const f = el('span', { class: 'sf' }), o = el('div', { class: 'so' }), p = el('i'), b = el('button', { class: 'scard' }, [o, f, el('div', { class: 'spt' }, [p])]); b.addEventListener('pointerdown', e => { e.preventDefault(); hand(k); }); sGrid.append(b); return { b, f, o, p, sig: '' }; });
+  let sayS = null, closeAt = 0; const openSell = v => { closeAt = 0; root.classList.toggle('selling', v); L.sell = v; sayS = null; };
+  // 3D 손님: 손님을 누르거나, 쟁반의 붕어빵을 끌어다 손님에게 놓는다
+  let use3 = false, dragP = null; const pt = e => { const r = s3.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const give3 = id => { const q = L.sim.cust.find(o => o.id === id), r = L.sim.give(id); if (!r) { BUNG3D.W.release(); return; } if (r === 'none') { BUNG3D.W.release(); noFish(); return; } BUNG3D.W.give(id, r, (q.got || 1) - 1); after(r, bub[id] && bub[id].b); };
+  s3.addEventListener('pointerdown', e => { e.preventDefault(); if (lock || !use3) return; const W = BUNG3D.W, [x, y] = pt(e); if (W.onTray(x, y)) { if (!(L.sim.stock + L.sim.gold)) return noFish(); dragP = e.pointerId; try { s3.setPointerCapture(dragP); } catch (err) { } W.grab(x, y, L.sim.gold > 0); return; } const id = W.hit(x, y); if (id != null) give3(id); });
+  s3.addEventListener('pointermove', e => { if (dragP === e.pointerId && use3) BUNG3D.W.move(...pt(e)); });
+  const dropP = e => { if (dragP !== e.pointerId) return; dragP = null; if (!use3) return; const id = e.type === 'pointerup' && !lock ? BUNG3D.W.hit(...pt(e)) : null; if (id != null) give3(id); else BUNG3D.W.release(); };
+  s3.addEventListener('pointerup', dropP); s3.addEventListener('pointercancel', dropP);
+  const noFish = () => { sayS = { t: '건넬 붕어빵이 없어요! 불판에서 더 구워요', until: performance.now() + 1600 }; if (navigator.vibrate) navigator.vibrate(30); };
+  const after = (r, at) => {
+    if (at) { const f = el('em', { class: 'sfly', text: `+${r.v}원` + (r.g ? ' ✨' : '') + (r.tip ? ' 팁!' : '') }), o = el('div', { class: 's3f', style: `left:${at.style.left};top:${at.style.top}` }, [f]); s3b.append(o); setTimeout(() => o.remove(), 800); }
+    if (navigator.vibrate) navigator.vibrate(r.done ? [20, 30, 30] : 14);
+    if (!L.sim.cust.length || !(L.sim.stock + L.sim.gold)) closeAt = performance.now() + 1300;   // 다 팔았거나 붕어빵이 떨어지면 저절로 불판으로
+  };
+  const hand = k => {   // 3D를 못 쓰는 폰: 그림 카드
+    if (lock || slots[k] == null) return; const r = L.sim.give(slots[k]); if (!r) return;
+    if (r === 'none') return noFish();
+    const C = cards[k], fly = el('em', { class: 'sfly', text: `+${r.v}원` + (r.g ? ' ✨' : '') + (r.tip ? ' 팁!' : '') }); C.b.append(fly); setTimeout(() => fly.remove(), 800);
+    C.b.classList.remove('hit'); void C.b.offsetWidth; C.b.classList.add('hit');
+    if (r.done) { C.bye = performance.now() + 550; C.o.textContent = r.tip ? '최고! 💛' : '고마워요!'; C.f.textContent = '😋'; }
+    after(r, null);
+  };
+  sBack.addEventListener('pointerdown', e => { e.preventDefault(); openSell(false); });
+  root.classList.remove('selling');
+  root.replaceChildren(top, sell, custBox, el('div', { class: 'bgmain' }, [fire, el('div', { class: 'bggrill' }, [cv])]), hint, el('div', { class: 'bgbtns' }, [bFire, bStock, bServe]), over);
   let flash = null, pops = [], geo = null, lock = false, shownLeft = a.dur, last = performance.now();
   const say = (t, ms) => { flash = { t, until: performance.now() + (ms || 1600) }; };
   const pop = (i, text, col) => { if (geo) pops.push({ x: geo.x0 + (i % 3 + 0.5) * geo.cw, y: geo.y0 + (((i / 3) | 0) + 0.45) * geo.ch, text, col: col || '#fff', t: performance.now() }); };
-  const fresh = () => { const T = soloLeft(env, a); if (L.sim) L.sold0 += L.sim.sold; L.sim = new Sim5.Bung(a.lv, base + L.plays * 101 + 1, T.left); L.plays++; over.classList.add('hidden'); };
+  const fresh = () => { const T = soloLeft(env, a); if (L.sim) L.sold0 += L.sim.sold; L.sim = new Sim5.Bung(a.lv, base + L.plays * 101 + 1, T.left); L.plays++; over.classList.add('hidden'); slots.fill(null); if (BUNG3D.W) BUNG3D.W.clear(); openSell(false); };
   oBtn.onclick = () => { if (!L.fin) fresh(); };
   fresh();
   const report = force => {
@@ -82,7 +111,7 @@ ASKX.bung = function (root, a, env) {
     L.sentSig = sig; L.sentAt = now; env.send({ k: 'sc', s: L.best, c: s.earned, x: sold, p: L.plays });
   };
   bFire.onpointerdown = e => { e.preventDefault(); if (lock) return; L.sim.stoke(); bFire.classList.remove('hit'); void bFire.offsetWidth; bFire.classList.add('hit'); if (navigator.vibrate) navigator.vibrate(10); };
-  bServe.onpointerdown = e => { e.preventDefault(); if (lock) return; if (!L.sim.cust.length) return say('아직 손님이 없어요'); if (!L.sim.serve()) { say('붕어빵이 모자라요! 더 구워요'); if (navigator.vibrate) navigator.vibrate(30); } };
+  bServe.onpointerdown = e => { e.preventDefault(); if (lock) return; if (!L.sim.cust.length) return say('아직 손님이 없어요. 곧 와요!'); if (!(L.sim.stock + L.sim.gold)) { say('건넬 붕어빵이 없어요! 더 구워요'); if (navigator.vibrate) navigator.vibrate(30); return; } openSell(true); };
   cv.addEventListener('pointerdown', e => {
     e.preventDefault(); if (lock || !geo) return;
     const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left - geo.x0) / geo.cw), y = Math.floor((e.clientY - r.top - geo.y0) / geo.ch); if (x < 0 || y < 0 || x > 2 || y > 4) return;
@@ -115,12 +144,37 @@ ASKX.bung = function (root, a, env) {
     set(eTime, T.paused ? '⏸' : Math.ceil(shownLeft)); eRing.style.setProperty('--p', Math.max(0, Math.min(1, shownLeft / a.dur)) * 360 + 'deg');
     set(eHeart, '♥'.repeat(s.hearts) + '♡'.repeat(Math.max(0, B.hearts - s.hearts)));
     // 손님
-    const sig = s.cust.map(q => q.id).join(',');
-    if (sig !== L.csig) { L.csig = sig; for (const k in custEl) delete custEl[k]; custBox.replaceChildren(...s.cust.map(q => { const ring = el('div', { class: 'cu' }, [el('span', { text: BUNG_FACE[q.f % 8] }), el('b', { text: '×' + q.n })]); custEl[q.id] = ring; return ring; })); if (!s.cust.length) custBox.append(el('div', { class: 'cuwait', text: '손님을 기다리는 중…' })); }
+    const sig = s.cust.map(q => q.id + ':' + (q.got || 0)).join(',');
+    if (sig !== L.csig) { L.csig = sig; for (const k in custEl) delete custEl[k]; custBox.replaceChildren(...s.cust.map(q => { const ring = el('div', { class: 'cu' }, [el('span', { text: BUNG_FACE[q.f % 8] }), el('b', { text: '×' + (q.n - (q.got || 0)) })]); custEl[q.id] = ring; return ring; })); if (!s.cust.length) custBox.append(el('div', { class: 'cuwait', text: '손님을 기다리는 중…' })); }
     s.cust.forEach(q => { const e = custEl[q.id]; if (e) { const k = Math.max(0, q.t / q.T); e.style.setProperty('--p', k * 360 + 'deg'); e.style.setProperty('--c', k > 0.5 ? '#35c76a' : k > 0.25 ? '#f5a301' : '#e63946'); } });
     // 불
     const z = s.zone(); fill.style.height = s.fire + '%'; fire.className = 'bgfire' + (z < 0 ? ' low' : z > 0 ? ' high' : ''); set(fireLab, z < 0 ? '불이 약해요' : z > 0 ? '너무 세요!' : '불 좋아');
-    set(sN, (s.stock + s.gold) + '개'); set(sG, '✨ 황금 ' + s.gold); set(badge, s.cust.length); badge.classList.toggle('hidden', !s.cust.length); bServe.classList.toggle('go', s.canServe());
+    set(sN, (s.stock + s.gold) + '개'); set(sG, '✨ 황금 ' + s.gold); set(badge, s.cust.length); badge.classList.toggle('hidden', !s.cust.length); bServe.classList.toggle('go', s.cust.length > 0 && s.stock + s.gold > 0);
+    // 손님 화면(자리 6칸 고정: 누르려는 순간 옆 손님으로 밀리지 않게)
+    if (L.sell) {
+      if (lock && !T.paused) openSell(false); else if (closeAt && now > closeAt) { closeAt = 0; if (!s.cust.length || !(s.stock + s.gold)) openSell(false); }
+      if (BUNG3D.ok !== use3) { use3 = BUNG3D.ok; s3.classList.toggle('hidden', !use3); sGrid.classList.toggle('hidden', use3); dragP = null; }
+      if (use3) {
+        const W = BUNG3D.W; if (W.cv.parentElement !== s3) { W.clear(); s3.replaceChildren(W.cv, s3b); }
+        const P3 = W.frame({ cust: s.cust, stock: s.stock, gold: s.gold, paused: T.paused });
+        for (const id in bub) if (!P3 || !P3[id]) { bub[id].b.remove(); delete bub[id]; }
+        s.cust.forEach(q => { const p = P3 && P3[q.id]; if (!p) return; let B2 = bub[q.id];
+          if (!B2) { B2 = bub[q.id] = { b: el('div', { class: 's3u' }), i: el('i'), o: el('div', { class: 'so' }), sig: -1 }; B2.b.append(B2.o, el('div', { class: 'spt' }, [B2.i])); s3b.append(B2.b); }
+          if (B2.sig !== (q.got || 0)) { B2.sig = q.got || 0; B2.o.replaceChildren(...Array.from({ length: q.n }, (_, i) => el('u', { class: i < B2.sig ? 'on' : '', text: '🐟' }))); }
+          B2.b.style.left = Math.round(Math.max(34, Math.min(s3.clientWidth - 34, p[0]))) + 'px'; B2.b.style.top = Math.round(p[1]) + 'px'; B2.b.classList.toggle('back', !p[2]); const r = Math.max(0, q.t / q.T); B2.i.style.width = r * 100 + '%'; B2.i.style.background = r > 0.5 ? '#35c76a' : r > 0.25 ? '#f5a301' : '#e63946'; B2.b.classList.toggle('hurry', r <= 0.25); });
+      }
+      cards.forEach((C, k) => { if (slots[k] != null && !s.cust.some(q => q.id === slots[k]) && !(C.bye && now < C.bye)) { slots[k] = null; C.bye = 0; } });
+      s.cust.forEach(q => { if (slots.indexOf(q.id) < 0) { const k = slots.indexOf(null); if (k >= 0) { slots[k] = q.id; cards[k].sig = ''; } } });
+      cards.forEach((C, k) => {
+        const q = slots[k] == null ? null : s.cust.find(o => o.id === slots[k]), g2 = q ? q.id + ':' + (q.got || 0) : slots[k] == null ? 'x' : C.sig;
+        if (g2 !== C.sig) { C.sig = g2; C.b.classList.toggle('empty', !q); C.f.textContent = q ? BUNG_FACE[q.f % 8] : ''; C.o.replaceChildren(...(q ? Array.from({ length: q.n }, (_, i) => el('u', { class: i < (q.got || 0) ? 'on' : '', text: '🐟' })) : [])); }
+        if (q) { const r = Math.max(0, q.t / q.T); C.p.style.width = r * 100 + '%'; C.p.style.background = r > 0.5 ? '#35c76a' : r > 0.25 ? '#f5a301' : '#e63946'; C.b.classList.toggle('hurry', r <= 0.25); } else C.p.style.width = '0';
+      });
+      const todo = s.molds.filter(m => m.s === 3 || m.s === 5).length;
+      set(sBack, z < 0 ? '◀ 불판으로 · 🔥 불이 약해요!' : todo ? `◀ 불판으로 · 🐟 ${todo}개가 기다려요!` : '◀ 불판으로'); sBack.classList.toggle('warn', z < 0 || todo > 0);
+      set(sTray, `내 붕어빵 🐟 ${s.stock + s.gold}개` + (s.gold ? ` (✨황금 ${s.gold})` : ''));
+      set(sHint, sayS && now < sayS.until ? sayS.t : !(s.stock + s.gold) ? '붕어빵이 다 떨어졌어요! 불판으로 가요' : s.cust.length ? (use3 ? '손님을 누르거나 붕어빵을 끌어서 건네주세요!' : '손님을 눌러서 붕어빵을 하나씩 건네주세요!') : '손님을 기다리는 중…');
+    }
     // 도움말
     let h = '';
     if (flash && now < flash.until) h = flash.t;
@@ -129,7 +183,7 @@ ASKX.bung = function (root, a, env) {
     else if (s.molds.some(m => m.s === 6)) h = '탄 붕어빵은 눌러서 버려요';
     else if (s.molds.some(m => m.s === 5)) h = '다 익었어요! 눌러서 꺼내요 (빨리 꺼내면 ✨황금)';
     else if (s.molds.some(m => m.s === 3)) h = '노릇노릇! 눌러서 뒤집어요';
-    else if (s.canServe()) h = '손님에게 ▶ 를 눌러 팔아요';
+    else if (s.cust.length && s.stock + s.gold) h = '손님에게 ▶ 를 눌러 직접 건네줘요';
     else if (s.molds.some(m => m.s === 1)) h = '반죽을 한 번 더 눌러 팥을 넣어요';
     else if (s.molds.some(m => m.s === 0)) h = `빈 틀을 눌러 반죽을 부어요 (${B.batter}원)`;
     else h = '익을 때까지 불을 지켜요';

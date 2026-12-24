@@ -56,9 +56,9 @@
   /* ═════ 붕어빵 타이쿤 ═════ */
   const BUNG = { T: 180, hearts: 5, money: 150, batter: 5, price: 30, gold: 50, tip: 10, molds: 15, lo: 15, hi: 80, stoke: 14, side: 5, flipWin: 5, doneWin: 6, goldWin: 2, loan: 30, calm: 12 };
   const BUNG_LV = [null,
-    { goal: 1500, decay: 5, gap: [2.4, 3.8], pat: 48, ord: 2, cust: 5 },
-    { goal: 2200, decay: 7, gap: [2, 3.2], pat: 40, ord: 3, cust: 6 },
-    { goal: 2600, decay: 9, gap: [1.8, 3], pat: 38, ord: 4, cust: 6 }];
+    { goal: 1500, decay: 5, gap: [2.4, 3.8], pat: 52, ord: 2, cust: 5 },
+    { goal: 2200, decay: 7, gap: [2, 3.2], pat: 44, ord: 3, cust: 6 },
+    { goal: 2600, decay: 9, gap: [1.8, 3], pat: 42, ord: 4, cust: 6 }];
   /* 틀 상태 s: 0 빈 틀 · 1 반죽(팥 기다림) · 2 앞면 굽는 중 · 3 뒤집을 때 · 4 뒷면 굽는 중 · 5 다 익음 · 6 탐 */
   class Bung {
     constructor(lv, seed, left) {
@@ -104,14 +104,24 @@
       return 'wait';
     }
     stoke() { if (this.over) return; this.fire = Math.min(100, this.fire + BUNG.stoke); }
-    canServe() { const have = this.stock + this.gold; return this.cust.some(c => c.n <= have); }
+    canServe() { const have = this.stock + this.gold; return this.cust.some(c => c.n - (c.got || 0) <= have); }
+    /* v5.0.5 손님 화면에서 한 명에게 한 개 건네기(황금부터). 건넬 때마다 돈을 받고, 주문을 다 채우면 손님이 간다(빠르면 팁).
+       돌려주는 값: null(그 손님이 없음) · 'none'(붕어빵 없음) · { v 받은 돈, g 황금인지, done 다 채움, tip } */
+    give(id) {
+      if (this.over) return null; const k = this.cust.findIndex(c => c.id === id); if (k < 0) return null;
+      if (!this.stock && !this.gold) return 'none';
+      const c = this.cust[k], g = this.gold > 0; if (g) { this.gold--; this.soldGold++; } else this.stock--;
+      c.got = (c.got || 0) + 1; this.sold++; const done = c.got >= c.n, tip = done && c.t > c.T / 2 ? BUNG.tip : 0, v = (g ? BUNG.gold : BUNG.price) + tip;
+      this.money += v; this.earned += v; if (done) this.cust.splice(k, 1); else c.t = Math.min(c.T, c.t + 2);   // 받기 시작한 손님은 조금 더 기다려 준다
+      return { v, g, done, tip };
+    }
     /* 가장 오래 기다린 손님부터, 주문만큼 있으면 판다(황금부터). 돌려주는 값: 번 돈(0이면 모자람) */
     serve() {
       if (this.over) return 0;
-      const have = this.stock + this.gold, k = this.cust.findIndex(c => c.n <= have); if (k < 0) return 0;
-      const c = this.cust[k], g = Math.min(this.gold, c.n), n = c.n - g, tip = c.t > c.T / 2 ? BUNG.tip : 0, v = g * BUNG.gold + n * BUNG.price + tip;
-      this.gold -= g; this.stock -= n; this.cust.splice(k, 1); this.money += v; this.earned += v; this.sold += c.n; this.soldGold += g;
-      this.ev.push({ t: 'sell', v, n: c.n, g, tip });
+      const have = this.stock + this.gold, k = this.cust.findIndex(c => c.n - (c.got || 0) <= have); if (k < 0) return 0;
+      const c = this.cust[k], need = c.n - (c.got || 0), g = Math.min(this.gold, need), n = need - g, tip = c.t > c.T / 2 ? BUNG.tip : 0, v = g * BUNG.gold + n * BUNG.price + tip;
+      this.gold -= g; this.stock -= n; this.cust.splice(k, 1); this.money += v; this.earned += v; this.sold += need; this.soldGold += g;
+      this.ev.push({ t: 'sell', v, n: need, g, tip });
       return v;
     }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
