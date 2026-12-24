@@ -186,7 +186,7 @@ const PANG = (function () {
       c.restore();
     });
     if (V.gate && o.gz != null) { const v = V.P.find(q => !q.dead && !q.ph); if (v) { const z = clamp(o.gz, 0, 1); sprite(v.s, px(pos(v)) * (1 - z) + 520 * z, py(pos(v)) * (1 - z) + 600 * z, 1 - z * 0.6); } }
-    if (V.closed && !V.P.some(q => !q.dead && !q.ph)) { box(99, 518, 842, 163, 28, '#151c45ea', '#76dffa', 4); tx('워프 완료', 520, 569, 48, '#ffdf52'); tx(o.closedNote || '방 선택으로 다른 경기를 관전하세요', 520, 632, 34); }
+    if (V.closed && !V.P.some(q => !q.dead && !q.ph)) { box(99, 518, 842, 163, 28, '#151c45ea', '#76dffa', 4); tx('워프 완료', 520, 569, 48, '#ffdf52'); tx(o.closedNote || '잠시 뒤 저절로 다음 화면으로 넘어가요', 520, 632, 34); }
     if (t < 0) tx(String(Math.ceil(-t)), 520, 600, 164, '#ffdf43', ink, 16);
     c.restore();
   }
@@ -392,6 +392,7 @@ const PANG = (function () {
     stick.addEventListener('pointerdown', e => { pad = e.pointerId; try { stick.setPointerCapture(pad); } catch (err) { } drag(e); });
     stick.addEventListener('pointermove', drag);
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => stick.addEventListener(n, e => { if (pad === e.pointerId) reset(); }));
+    ['pointerup', 'pointercancel'].forEach(n => addEventListener(n, e => { if (pad === e.pointerId) reset(); }, true)); stick.addEventListener('contextmenu', e => e.preventDefault()); u.padReset = reset;
     addEventListener('blur', reset); document.addEventListener('visibilitychange', reset);
     addEventListener('keydown', e => {
       if (!PH.on) return; const k = e.code; if (k in KEYS || k === 'Space') e.preventDefault(); if (e.repeat) return;
@@ -427,24 +428,21 @@ const PANG = (function () {
   }
   function predict(V, sp, dt, playing) {   // 내 캐릭터: 폰이 원본 move로 먼저 움직이고, 교실 화면 위치와 어긋나면 그쪽으로 맞춘다
     let L = PH.loc;
-    if (!L || !playing) { L = PH.loc = { x: sp.x, y: sp.y, d: sp.d, walk: false }; PH.hist = []; PH.pass = {}; return L; }
+    if (!L || !playing) { L = PH.loc = { x: sp.x, y: sp.y, d: sp.d, walk: false, tp: sp.tp || 0 }; PH.pass = {}; return L; }
+    if ((sp.tp || 0) !== L.tp) { L.x = sp.x; L.y = sp.y; L.tp = sp.tp || 0; PH.pass = {}; }   // v5.0.3 교실이 자리를 옮겼을 때(부활·붕괴)만 맞춘다. 예전에는 늦게 온 옛 위치와 비교해 끌려갔다
     L.v = sp.v; L.m = sp.m; L.bot = false; L.i = sp.i;
     const here = pos(L);
     for (const b of V.B) if (b.k === here && PH.pass[b.k] == null) PH.pass[b.k] = 1;   // 내가 서 있는 칸의 폭탄은 빠져나갈 때까지 지나갈 수 있음
     for (const k in PH.pass) if (+k !== here || !V.B.some(b => b.k === +k)) delete PH.pass[k];
     const can = k => { const a = V.a[k]; if (!(a === '' || a === 'g')) return false; if (L.m === 7) return true; const b = V.B.find(q => q.k === k); return !b || !!PH.pass[k]; };
     S4.moveWith(L, PH.d, dt, can, S4.stride(V.id, V.a, L));
-    const now = performance.now(); PH.hist.push([now, L.x, L.y]); while (PH.hist.length && now - PH.hist[0][0] > 900) PH.hist.shift();
-    let best = 1e9; for (const h of PH.hist) best = Math.min(best, abs(h[1] - sp.x) + abs(h[2] - sp.y));
-    const far = abs(L.x - sp.x) + abs(L.y - sp.y);
-    if (far > 1.7 && !(best < 0.6)) { L.x = sp.x; L.y = sp.y; PH.hist = []; }   // v4.6.1 크게 어긋날 때(워프·부활)만 맞춘다. 내 위치는 폰이 정해 보낸다
     if (sp.d != null && PH.d < 0) L.d = L.d == null ? sp.d : L.d;
     return L;
   }
   function sendInput(o, playing, now) {
-    const q = { d: playing ? PH.d : -1, b: PH.cnt.b, e: PH.cnt.e, r: PH.cnt.r, f: PH.cnt.f, m: PH.cnt.m, mi: PH.mi };
+    const q = { h: Math.floor(now / 1500), d: playing ? PH.d : -1, b: PH.cnt.b, e: PH.cnt.e, r: PH.cnt.r, f: PH.cnt.f, m: PH.cnt.m, mi: PH.mi };
     if (PH.ans) q.z = [PH.ans.k, PH.ans.a, PH.ans.n]; if (PH.w) q.w = PH.w;
-    if (playing && PH.loc) q.p = [Math.round(PH.loc.x * 100), Math.round(PH.loc.y * 100)];   // v4.6.1 내가 본 내 위치
+    if (playing && PH.loc) q.p = [Math.round(PH.loc.x * 100), Math.round(PH.loc.y * 100), PH.loc.tp | 0];   // v4.6.1 내가 본 내 위치
     const rec = JSON.stringify(q), urgent = PH.urgent || !!PH.ans;
     while (PH.sends.length && now - PH.sends[0] > 1000) PH.sends.shift();
     const due = rec !== PH.sent || now - PH.sentAt > 1500;   // 바뀔 때만 + 1.5초마다 한 번(연결이 다시 붙었을 때 맞추려고)
@@ -467,10 +465,11 @@ const PANG = (function () {
       u.qa.replaceChildren(...(qf ? [1, 2] : [2, 1]).map(j => { const b = el('button', { class: 'blue', text: String(Q[j]) }); b.dataset.j = j; b.addEventListener('click', () => { if (PH.ans || qw > 0) return; PH.zn = ((PH.zn || 0) + 1) % 1000; PH.ans = { k: qk, a: j, n: PH.zn, at: performance.now() }; b.classList.add('pick'); PH.urgent = true; }); return b; }));
     }
     const bad = qw > 0;
-    for (const b of u.qa.children) { const j = +b.dataset.j; b.classList.toggle('yes', bad && j === 1); b.classList.toggle('no', bad && j === qx && j !== 1); b.disabled = bad || !!PH.ans; }
+    for (const b of u.qa.children) { const j = +b.dataset.j; const A = PH.ans; b.classList.toggle('yes', j === 1 && (bad || !!A)); b.classList.toggle('no', j !== 1 && (A ? A.a === j : bad && j === qx)); b.disabled = bad || !!PH.ans; }
     const okNow = PH.okAt && performance.now() - PH.okAt < 1100;
-    u.qs.className = 'pg-qs ' + (bad ? 'bad' : okNow ? 'ok' : '');
-    setT(u.qs, bad ? '아쉬워요! 정답은 ' + Q[1] + ' · ' + Math.ceil(qw / 10) + '초 뒤 다음 문제' : PH.ans ? '확인하는 중…' : okNow ? '정답이에요!' : '5문제를 맞히면 예선에 한 번 부활해요 (3초 무적)');
+    const hit = PH.ans ? (PH.ans.a === 1 ? 1 : 2) : 0;   // v5.0.3 폰이 먼저 맞았는지 보여 준다(점수는 교실 화면이 매긴다)
+    u.qs.className = 'pg-qs ' + (bad || hit === 2 ? 'bad' : okNow || hit === 1 ? 'ok' : '');
+    setT(u.qs, bad ? '아쉬워요! 정답은 ' + Q[1] + ' · ' + Math.ceil(qw / 10) + '초 뒤 다음 문제' : hit === 1 ? '정답이에요!' : hit === 2 ? '아쉬워요! 정답은 ' + Q[1] : okNow ? '정답이에요!' : '5문제를 맞히면 예선에 한 번 부활해요 (3초 무적)');
   }
   function roomsView(u, C, uid) {
     const key = JSON.stringify(C.n) + C.R; if (PH.roomsKey === key) return; PH.roomsKey = key;
@@ -509,7 +508,7 @@ const PANG = (function () {
     const V = PH.V;
     const meI = V ? V.P.findIndex(q => q.id === uid && !q.ph) : -1, sp = meI >= 0 ? V.P[meI] : null;
     const playing = P.ph === 'play' && !P.paused && (C.ph === 1 || C.ph === 2) && !!sp && !sp.dead && !V.gate && !V.waiting && V.t >= 0 && view !== C.R;
-    PH.canAct = playing;
+    PH.canAct = playing; if (!playing && (PH.sd >= 0 || PH.kd.length) && u.padReset) { u.padReset(); PH.kd = []; }   // v5.0.3 누른 채 탈락·멈춤 → 방향을 지운다(부활하자마자 저절로 걷지 않게)
     const kd = PH.kd.length ? KEYS[PH.kd[PH.kd.length - 1]] : -1; PH.d = PH.sd >= 0 ? PH.sd : kd;
     // ── 탈락·부활 알림
     const dead = !!(fl & 1); if (PH.wasDead !== null && dead !== PH.wasDead) { if (dead) { toast(fl & 2 ? '💥 탈락! 부활 퀴즈 5문제에 도전해요' : '💥 탈락! 친구들을 응원해요'); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); if (fl & 2) PH.quiz = true; } else { toast('✨ 부활! 3초 무적'); PH.quiz = false; } } PH.wasDead = dead;

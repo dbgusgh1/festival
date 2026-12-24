@@ -218,12 +218,16 @@
     for (let n = 0; n < this.P.length; n++) {
       const p = this.P[n];
       if (p.dead) continue;
-      if (this.a[pos(p)] === 'z') { if (p.rev > t) { p.x = 6; p.y = 7; } else { this.hit(p, -2); continue; } }
+      if (this.a[pos(p)] === 'z') { if (p.rev > t) { p.x = 6; p.y = 7; p.tp = ((p.tp || 0) + 1) % 36; } else { this.hit(p, -2); continue; } }
       if (p.bot && p.idleBot) { p.plan = -1; }   // v4.6.1 폰이 꺼진 친구: AI 대신 제자리에 멈춤
       else if (p.bot && (!p.think || p.think < t)) { p.think = t + 0.10; p.plan = this.ai(p); }
       if (!p.bot && p.pp) {   // v4.6.1 폰이 먼저 움직인 위치를 쓴다(왕복 지연으로 끌려가지 않게) — 너무 멀거나 막힌 칸이면 무시
+        // v5.0.3 순간이동 번호(tp): 교실이 자리를 옮겼을 때만 올라가고, 폰은 이 번호가 바뀔 때만 자리를 맞춘다. 늦게 온 옛 위치에 끌려가지 않는다
         const w = p.want; p.want = null; const dd = dirOf(p); p.walk = dd >= 0; if (dd >= 0) p.d = dd;
-        if (w) { const k2 = R(w[1]) * 13 + R(w[0]); if (abs(w[0] - p.x) + abs(w[1] - p.y) <= 1.6 && (k2 === pos(p) || this.can(p, k2))) { p.x = w[0]; p.y = w[1]; } }
+        if (w) { const k2 = R(w[1]) * 13 + R(w[0]); const go = abs(w[0] - p.x) + abs(w[1] - p.y), max = 1.6 + Math.min(5, 6.5 * (t - (p.wAt == null ? t : p.wAt)));   // 소식이 끊겼던 만큼은 멀리 와도 받아 준다
+          if (go <= max && (k2 === pos(p) || this.can(p, k2))) { p.x = w[0]; p.y = w[1]; p.wBad = 0; if (p.wNew) p.wAt = t; }
+          else if ((p.wBad = (p.wBad || 0) + dt) > 0.7) { p.wBad = 0; p.wAt = t; p.tp = ((p.tp || 0) + 1) % 36; }   // 계속 안 맞으면 교실 위치로 한 번 맞춘다
+          p.wNew = false; }
       } else {
       if (p.bot && p.plan < 0) { const a = abs(p.x - R(p.x)) > 0.11 ? 'x' : 'y'; if (abs(p[a] - R(p[a])) > 0.11) p[a] += Math.sign(R(p[a]) - p[a]) * dt * 3; }
       this.move(p, p.bot ? p.plan : dirOf(p), dt);
@@ -297,7 +301,7 @@
       let best = -1, bk = 97;
       for (let k = 0; k < N; k++) if (g.free(k) && !g.bombAt(k) && !g.F[k] && !living(g).some(q => q !== p && pos(q) === k) && depth(k) > best) { best = depth(k); bk = k; }
       g.seta(bk, ''); delete g.F[bk]; g.B = g.B.filter(b => b.k !== bk);
-      p.x = X(bk); p.y = Y(bk); p.walk = false;
+      p.x = X(bk); p.y = Y(bk); p.walk = false; p.tp = ((p.tp || 0) + 1) % 36; p.want = null; p.wAt = null; p.wBad = 0;
     }
     arenaOf(p) { if (!p) return null; if (this.round === 2) return this.fin && this.fin.P.indexOf(p) >= 0 ? this.fin : null; if (p.ported) return this.hall; return this.rooms[p.arena] || null; }
     /* ── 시작(원본 cupStart) ── */
@@ -329,7 +333,7 @@
       if (raw.w && raw.w.length === 2 && L.wn !== raw.w[0]) { L.wn = raw.w[0]; const w = raw.w[1] | 0; if (watch && this.round === 1 && w >= 0 && w <= this.R) this.views[id] = w; }
       if (raw.z && raw.z.length >= 2 && (L.zk !== raw.z[0] || L.za !== raw.z[1] || L.zn !== raw.z[2])) { L.zk = raw.z[0]; L.za = raw.z[1]; L.zn = raw.z[2]; this.answer(id, raw.z[0] | 0, raw.z[1] | 0); }
       if (watch || p.bot) return;
-      if (raw.p && raw.p.length === 2) { const x = raw.p[0] / 100, y = raw.p[1] / 100; if (isFinite(x) && isFinite(y)) { p.pp = true; p.want = [x, y]; } }   // v4.6.1 폰 위치
+      if (raw.p && raw.p.length >= 2 && (raw.p[2] == null || raw.p[2] === (p.tp || 0))) { const x = raw.p[0] / 100, y = raw.p[1] / 100; if (isFinite(x) && isFinite(y)) { const s = x + ',' + y + ',' + raw.d + ',' + raw.h; if (s !== p.wS) { p.wS = s; p.wNew = true; } p.pp = true; p.want = [x, y]; } }   // v4.6.1 폰 위치
       const g = this.arenaOf(p); if (!g || g.gate || g.hall || g.t < 0) return;
       if (nm) { p.emoji = EMO[clamp(raw.mi | 0, 0, 2)]; p.until = g.t + 1.6; }
       for (let n = 0; n < nb; n++) g.plant(p);
@@ -363,22 +367,29 @@
           }
         }
         this.hall.t = this.elapsed;
+        // v5.0.3 워프 완료된 빈 방을 보던 친구는 2초 뒤 아직 겨루는 방(없으면 결승 대기실)으로 저절로 넘어간다
+        const run = this.rooms.filter(g => !g.closed && !g.gate).sort((a, b) => living(b).length - living(a).length)[0], to = run ? run.r : this.R;
+        for (const g of this.rooms) if (g.closed && !living(g).length && this.elapsed > (g.doneAt || 0) + 2) for (const id in this.views) if (this.views[id] === g.r) this.views[id] = to;
         for (const id in this.people) { const p = this.people[id]; this.quizTick(p, dt); if (p.pending) this.revive(p); }
         if (this.single && this.rooms[0].closed) this.cupEnd();   // 방이 하나면 1등이 정해지면 끝
         else if (this.elapsed >= this.dur - 1e-6) this.finalCall();
+        else if (this.rooms.every(g => g.closed)) {   // 모든 방이 워프 완료면 2분을 기다리지 않고 4초 뒤 바로 결승(결승이 없는 판은 결과)
+          if (this.allAt == null) { this.allAt = this.elapsed; this.hall.msg = '🏆 곧 결승을 시작해요!'; this.hall.msgEnd = 1e9; }
+          if (this.elapsed >= this.allAt + 4) this.finalCall();
+        }
       } else if (this.round === 2) {
         const g = this.fin; g.tick(dt, dirOf);
         if (g.t >= C.FINAL - 1e-6 || (g.t >= 0 && living(g).length < 2)) this.cupEnd();
       }
     }
     warp(g, p) {
-      const hall = this.hall; if (!p) { g.gate = 0; g.closed = true; return; }
+      const hall = this.hall; if (!p) { g.gate = 0; g.closed = true; g.doneAt = this.elapsed; return; }
       p.ported = true; p.arena = hall.r; this.views[p.id] = hall.r;
       g.P[p.i] = Object.assign({}, p, { dead: g.t || 0.01, ph: true }); g.mv++;
       p.i = hall.P.length; p.x = HALL_X[p.i % 6]; p.y = p.i % 6 < 3 ? 5 : 9; p.walk = false; p.u = 0; p.d = 3;
       hall.P.push(p); hall.mv++;
       hall.P.slice().sort(duel).forEach((a, i) => { a.seed = i + 1; });
-      g.B = []; g.F = {}; g.sky = []; g.gate = 0; g.closed = true;
+      g.B = []; g.F = {}; g.sky = []; g.gate = 0; g.closed = true; g.doneAt = this.elapsed;
       g.msg = p.n + ' 워프 완료'; g.msgEnd = 1e9;
       this.E.push({ t: 'warp', r: g.r, id: p.id });
     }
@@ -495,12 +506,14 @@
     const s = { t: live ? Math.round(t * 100) : 0, e: live && g.sim ? Math.round(g.sim.elapsed * 10) : 0, av: g.av, mv: g.mv, p, fl, r: g.ring, id: g.id };
     if (x) s.x = x; if (b) s.b = b; if (f) s.f = f; if (i) s.i = i; if (k) s.k = k;
     if (g.msgEnd > t && g.msg) s.g = g.msg;
+    s.tp = g.P.map(q => C36(q.tp || 0)).join('');   // 순간이동 번호(예전 폰은 무시한다)
     if (g.hall) s.sd = g.P.map(q => C36(q.seed || 0)).join('');
     return s;
   }
   /* 폰: 받은 방 { a, m, s } → 그리기용(원본 S와 같은 이름) */
   function unpackRoom(raw, prev) {
     if (!raw || !raw.s) return prev || null;
+    if (raw.mv != null && raw.s.mv != null && raw.mv !== raw.s.mv) return prev || null;   // 사람 목록과 상태가 따로 도착하는 사이: 짝이 맞을 때까지 앞 그림 유지(부활 때 남의 자리로 튀지 않게)
     const s = raw.s, base = raw.a && raw.a.s ? raw.a.s : null;
     const V = prev || { ash: {}, fx: [], seenF: {} };   // 재·불꽃 튀김은 폰이 스스로 기억한다
     V.av = raw.a ? raw.a.v : 0; V.baseS = base; V.id = s.id | 0;
@@ -525,6 +538,7 @@
     V.I = I;
     const sky = [], ks = s.k || ''; for (let n = 0; n + 2 <= ks.length; n += 2) sky.push({ k: P36(ks.substr(n, 2)) });
     V.sky = sky;
+    if (s.tp) for (let n = 0; n < P.length; n++) P[n].tp = P36(s.tp[n] || '0');
     if (s.sd) for (let n = 0; n < P.length; n++) P[n].seed = P36(s.sd[n] || '0');
     return V;
   }
@@ -553,7 +567,7 @@
           const k = String(r.r), m = this.rm[k] || (this.rm[k] = { av: -1, mv: -1, s: '' });
           if (r.nch > 40) r.rebase();
           if (m.av !== r.av || force) { m.av = r.av; out.push(['pg/' + k + '/a', packBase(r)]); }
-          if (m.mv !== r.mv || force) { m.mv = r.mv; out.push(['pg/' + k + '/m', packMembers(r)]); }
+          if (m.mv !== r.mv || force) { m.mv = r.mv; out.push(['pg/' + k + '/mv', r.mv]); out.push(['pg/' + k + '/m', packMembers(r)]); }
           const s = packRoom(r), ss = JSON.stringify(s);
           if (ss !== m.s || force) { m.s = ss; s.ts = this.now(); out.push(['pg/' + k + '/s', s]); }
         }
