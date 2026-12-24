@@ -28,12 +28,35 @@
   /* 폰으로 보내는 상태 줄이기: 정수 목록을 36진수 글자 하나로(파이어베이스는 숫자 하나하나를 따로 다루므로 글자 하나가 훨씬 가볍다) */
   const packInts = a => a.map(n => (n | 0).toString(36)).join(',');
   const unpackInts = s => (typeof s === 'string' ? (s ? s.split(',').map(t => parseInt(t, 36)) : []) : s || []);
+  // 길(점 목록)을 짧은 글로: 첫 점과 눈금(u)은 숫자로, 그다음은 앞 점과의 차이를 글자 하나씩(-40~40, 역슬래시는 피함)
+  const pc1 = d => { const c = 80 + d; return String.fromCharCode(c === 92 ? 124 + 1 : c); }, up1 = c => (c === 125 ? 92 : c) - 80;
+  function packPath(p) {
+    if (p.length < 2) return '';
+    let m = 1; for (let k = 2; k < p.length; k++) m = Math.max(m, Math.abs(p[k] - p[k - 2]));
+    const u = Math.ceil(m / 38), cl = v => Math.max(-40, Math.min(40, v)); let x = p[0], y = p[1], s = packInts([x, y, u]) + ',';
+    for (let k = 2; k < p.length; k += 2) { const dx = cl(Math.round((p[k] - x) / u)), dy = cl(Math.round((p[k + 1] - y) / u)); x += dx * u; y += dy * u; s += pc1(dx) + pc1(dy); }
+    return s;
+  }
+  function unpackPath(s) {
+    if (!s) return []; const a = s.split(',', 3), o = a.join(',').length + 1, u = parseInt(a[2], 36); let x = parseInt(a[0], 36), y = parseInt(a[1], 36); const p = [x, y];
+    for (let k = o; k + 1 < s.length; k += 2) { x += up1(s.charCodeAt(k)) * u; y += up1(s.charCodeAt(k + 1)) * u; p.push(x, y); }
+    return p;
+  }
+  // 사탕 전체: 하나에 4글자(4픽셀 눈금). 큰 사탕은 넷째 글자에 표시, 없어진 칸은 '----'
+  const B36 = n => (n < 36 ? '0' : '') + n.toString(36);
+  const packOrbs = L => L.map(q => (q.dead ? '----' : B36(q.x >> 2) + B36((q.y >> 2) + (q.big ? 600 : 0)))).join('');
+  function unpackOrbs(s) { const o = []; for (let k = 0; k < s.length; k += 4) { if (s[k] === '-') { o.push(-1, -1, 0); continue; } let y = parseInt(s.slice(k + 2, k + 4), 36); const b = y >= 600 ? 1 : 0; o.push(parseInt(s.slice(k, k + 2), 36) * 4, (y - b * 600) * 4, b); } return o; }
   // 폰에서 받은 상태를 그리기 코드가 쓰는 모양으로 되돌린다. prev: 바로 전에 받은 상태(바뀐 것만 온 사탕을 합칠 때)
   function unpackSt(v, prev) {
     if (!v || typeof v !== 'object') return v;
     if (typeof v.ps === 'string') { const p = {}; v.ps.split(';').forEach(e => { if (!e) return; const k = e.lastIndexOf('|'), a = unpackInts(e.slice(k + 1)); p[e.slice(0, k)] = [a[0], a[1], a[2], a[3] / 10, a[4] / 10, a[5] / 10]; }); v.p = p; delete v.ps; }
     if (typeof v.cps === 'string') { const t = v.cps, cp = []; for (let k = 0; k + 3 < t.length; k += 4) cp.push(parseInt(t.slice(k + 1, k + 4), 36), +t[k]); v.cp = cp; delete v.cps; }
     if (typeof v.trs === 'string') { const t = v.trs, tr = []; for (let k = 0; k + 3 < t.length; k += 4) tr.push(parseInt(t.slice(k + 1, k + 4), 36), +t[k]); v.tr = tr; delete v.trs; }
+    if (v.ws != null) {   // v4.9.2 지렁이 줄임 상태: '길이 상태 부활 몸길|…' + 가끔 오는 학생 순서(wk)
+      if (v.wk == null && prev && prev.wk) v.wk = prev.wk;
+      if (v.wk) { const ids = v.wk.split(' '); v.w = {}; v.ws.split('|').forEach((e, k) => { if (!ids[k] || !e) return; const a = e.split(' '); v.w[ids[k]] = [+a[0], +a[1], unpackPath(a[3]), +a[2]]; }); } else v.w = (prev && prev.w) || {};
+      delete v.ws; if (v.obp != null) { v.ob = unpackOrbs(v.obp); delete v.obp; }
+    }
     if (v.w) {
       for (const id in v.w) if (typeof v.w[id][2] === 'string') v.w[id][2] = unpackInts(v.w[id][2]);
       if (v.ob != null) v.ob = unpackInts(v.ob);
@@ -469,8 +492,8 @@
       if (k % 2 === 0) { const y = (GH * (k === 0 ? 0.36 : 0.64)) | 0; paint(10, y, GW - 20, 2, 3); }
       else { const x = (GW * (k === 1 ? 0.5 : 0.25)) | 0; paint(x, 8, 2, GH - 16, 3); }
     }
-    // 바위와 느린 땅: 난이도가 높을수록 많다
-    const nRock = plain ? 0 : [0, 9, 17, 26][lv], nSlow = plain ? 0 : [0, 4, 7, 9][lv];
+    // v4.9.2 길을 막는 바위·건물은 모두 없앰(선생님이 정함) → 어디로든 갈 수 있다. 느린 땅은 난이도가 높을수록 많다
+    const nRock = 0, nSlow = plain ? 0 : [0, 4, 7, 9][lv];
     const shape = { city: [3, 6, 3, 5, false], desert: [3, 6, 3, 6, true], sea: [3, 7, 3, 6, true], night: [3, 5, 3, 5, true] }[theme] || [3, 6, 3, 5, true];
     for (let k = 0; k < nRock; k++) {
       const w = shape[0] + ((r() * (shape[1] - shape[0] + 1)) | 0), h = shape[2] + ((r() * (shape[3] - shape[2] + 1)) | 0);
@@ -710,7 +733,10 @@
 
   /* ───────── 14. 지렁이 키우기 ─────────
      하: 느리게. 중: 보통 + 가시 5개. 상: 빠르게 + 가시 10개. 머리가 가시에 닿으면 흩어진다. */
-  const MW = 2400, MH = 1350;
+  /* v4.9.2 (선생님이 정함): 맵 넓이 2배(2400×1350 → 3392×1908), 사탕 110 → 360개, 작은 사탕 +2 · 큰 사탕 +8, 길어질수록 몸도 굵어진다(wormFat).
+     길이(점수)는 끝없이 늘지만 화면 속 몸은 90마디까지만 → 폰으로 보내는 양과 맵이 꽉 차는 것을 막는다 */
+  const MW = 3392, MH = 1908, ORBS = 360, SEG = 90;
+  const wormFat = len => 1 + Math.min(1.1, Math.max(0, len - 8) / 110);
   class Worm {
     constructor(pids, opts) {
       opts = opts || {};
@@ -720,8 +746,8 @@
       this.base = 8; this.gap = 13; this.lives = opts.lives == null ? 5 : opts.lives; this.speed = [0, 150, 175, 205][this.lv]; this.turn = 4.2;   // lives: 부활 가능 횟수
       this.w = {}; this.pids = []; this.orbs = []; this.left = this.dur; this.ph = 'idle'; this.ev = [];
       this.mines = [];
-      for (let k = 0; k < (this.collide ? [0, 0, 5, 10][this.lv] : 0); k++) this.mines.push({ x: 200 + this.r() * (MW - 400), y: 200 + this.r() * (MH - 400), r: 26 });
-      this.obDirty = new Set(); for (let k = 0; k < 110; k++) this.orbs.push(this.newOrb());
+      for (let k = 0; k < (this.collide ? [0, 0, 8, 16][this.lv] : 0); k++) this.mines.push({ x: 200 + this.r() * (MW - 400), y: 200 + this.r() * (MH - 400), r: 26 });
+      this.obDirty = new Set(); for (let k = 0; k < ORBS; k++) this.orbs.push(this.newOrb());
       pids.forEach(id => this.add(id));
     }
     newOrb() {
@@ -729,7 +755,7 @@
       return { x: 40 + this.r() * (MW - 80), y: 40, tmp: 0, big: 0 };
     }
     add(id) { if (this.w[id]) return; this.pids.push(id); this.w[id] = { len: this.base, dead: 0, pts: [], x: 0, y: 0, a: 0, ta: 0, life: this.lives, out: 0 }; this.place(this.w[id]); }
-    putOrb(o) { this.obDirty = this.obDirty || new Set(); let k = this.orbs.findIndex(q => q.dead); if (k < 0) { k = this.orbs.length; this.orbs.push(o); } else this.orbs[k] = o; this.obDirty.add(k); }
+    putOrb(o) { this.obDirty = this.obDirty || new Set(); let k = this.orbs.findIndex(q => q.dead); if (k < 0) { if (this.orbs.length >= ORBS + 260) return; k = this.orbs.length; this.orbs.push(o); } else this.orbs[k] = o; this.obDirty.add(k); }
     place(w) {
       let best = null, bd = -1;
       for (let k = 0; k < 14; k++) {
@@ -768,11 +794,12 @@
         if (w.y < 12 || w.y > MH - 12) { w.y = clamp(w.y, 12, MH - 12); w.a = w.ta = -w.a; }
         const h = w.pts[0];
         if (Math.hypot(w.x - h.x, w.y - h.y) >= this.gap) { w.pts.unshift({ x: w.x, y: w.y }); }
-        while (w.pts.length > w.len) w.pts.pop();
+        const fat = wormFat(w.len), nseg = Math.min(SEG, w.len);
+        while (w.pts.length > nseg) w.pts.pop();
         for (let k = this.orbs.length - 1; k >= 0; k--) {
-          const o = this.orbs[k]; if (o.dead) continue; const R = o.big ? 32 : 24;
+          const o = this.orbs[k]; if (o.dead) continue; const R = (o.big ? 32 : 24) * fat;
           if (Math.abs(o.x - w.x) < R && Math.abs(o.y - w.y) < R && Math.hypot(o.x - w.x, o.y - w.y) < R) {
-            w.len += o.big ? 4 : 1;
+            w.len += o.big ? 8 : 2;
             if (o.big) this.ev.push({ t: 'big', id, x: o.x | 0, y: o.y | 0 });
             this.orbs[k] = o.tmp ? { x: -1, y: -1, big: 0, dead: 1 } : this.newOrb(); this.obDirty.add(k);   // 칸 번호를 그대로 두어 폰에는 바뀐 칸만 보낸다
             this.ov = (this.ov || 0) + 1;
@@ -786,17 +813,18 @@
           const o = this.w[id]; if (o.out || o.dead > 0 || !o.pts.length) { o.bb = null; continue; }
           let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
           for (const p of o.pts) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
-          o.bb = [x0 - 16, y0 - 16, x1 + 16, y1 + 16];
+          o.fat = wormFat(o.len); o.bb = [x0 - 34, y0 - 34, x1 + 34, y1 + 34];
         }
         for (const id of this.pids) {
           const w = this.w[id]; if (w.out || w.dead > 0) continue;
-          if (this.mines.some(m => Math.hypot(m.x - w.x, m.y - w.y) < m.r + 8)) { dead.push([id, 'mine']); continue; }
+          if (this.mines.some(m => Math.hypot(m.x - w.x, m.y - w.y) < m.r + 8 * w.fat)) { dead.push([id, 'mine']); continue; }
           outer: for (const od of this.pids) {
             if (od === id) continue;
             const o = this.w[od]; if (o.dead > 0 || !o.bb || w.x < o.bb[0] || w.x > o.bb[2] || w.y < o.bb[1] || w.y > o.bb[3]) continue;
+            const hit = 7.5 * (o.fat + w.fat);   // 굵은 몸은 굵은 만큼 닿는다
             for (let n = 0; n < o.pts.length; n++) {
               const p = o.pts[n];
-              if (Math.abs(p.x - w.x) < 15 && Math.abs(p.y - w.y) < 15 && Math.hypot(p.x - w.x, p.y - w.y) < 15) { dead.push([id, 'body']); break outer; }
+              if (Math.abs(p.x - w.x) < hit && Math.abs(p.y - w.y) < hit && Math.hypot(p.x - w.x, p.y - w.y) < hit) { dead.push([id, 'body']); break outer; }
             }
           }
         }
@@ -818,23 +846,27 @@
       return { w: o, ob, mn, ov: this.ov || 0, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
     }
     // 학생 폰으로 보내는 가벼운 상태: 몸은 마디를 건너뛰어 지렁이당 최대 약 40점(글자 하나로), 사탕은 1초에 한 번 전체·그 사이엔 바뀐 칸만
+    // v4.9.2: 몸은 앞 점과의 차이를 글자 하나씩으로(packPath, 한 점 2글자), 학생 id는 가끔만(wk) → 맵·몸이 커져도 보내는 양은 전보다 적다
     netSnap() {
-      const o = {};
+      const o = [];
       for (const id of this.pids) {
-        const w = this.w[id], pts = [], stp = Math.max(2, Math.ceil(w.pts.length / 40));
+        const w = this.w[id], pts = [], stp = Math.max(2, Math.ceil(w.pts.length / 28));
         for (let n = 0; n < w.pts.length; n += stp) pts.push(w.pts[n].x | 0, w.pts[n].y | 0);
         const tl = w.pts[w.pts.length - 1]; if (tl && (w.pts.length - 1) % stp) pts.push(tl.x | 0, tl.y | 0);
-        o[id] = [w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, packInts(pts), w.life];
+        o.push([w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, w.life, packPath(pts)].join(' '));
       }
-      const out = { w: o, ov: this.ov || 0, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
-      this.netN = (this.netN || 0) + 1;
-      if (!this.sentOb || this.netN % 8 === 0) { this.sentOb = 1; const ob = []; for (const q of this.orbs) ob.push(q.dead ? -1 : q.x | 0, q.dead ? -1 : q.y | 0, q.big); out.ob = packInts(ob); this.obDirty.clear(); }
-      else if (this.obDirty.size) { const d = []; for (const k of this.obDirty) { const q = this.orbs[k]; d.push(k, q.dead ? -1 : q.x | 0, q.dead ? -1 : q.y | 0, q.big); } out.od = packInts(d); this.obDirty.clear(); }
-      if (!this.sentMn || this.netN % 16 === 0) { this.sentMn = 1; const mn = []; for (const m of this.mines) mn.push(m.x | 0, m.y | 0); out.mn = mn; }
+      const out = { ws: o.join('|'), ov: this.ov || 0, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
+      const full = !(this.netN % 24), n = (this.netN = (this.netN || 0) + 1);
+      if (full || n <= 3 || this.wkN !== this.pids.length) { this.wkN = this.pids.length; out.wk = this.pids.join(' '); }
+      // 사탕: 3초에 한 번 전체, 그 사이엔 바뀐 칸만. 소식 하나를 놓쳐도 되게 최근 3번에 바뀐 칸을 같이 보낸다
+      this.odLog = (this.odLog || []).concat([Array.from(this.obDirty)]).slice(-3); this.obDirty.clear();
+      if (full) { out.obp = packOrbs(this.orbs); }
+      else { const set = new Set([].concat(...this.odLog)); if (set.size) { const d = []; for (const k of set) { const q = this.orbs[k]; d.push(k, q.dead ? -1 : q.x | 0, q.dead ? -1 : q.y | 0, q.big); } out.od = packInts(d); } }
+      if (n === 1 || n % 16 === 0) { const mn = []; for (const m of this.mines) mn.push(m.x | 0, m.y | 0); out.mn = mn; }
       return out;
     }
   }
-  Worm.MW = MW; Worm.MH = MH;
+  Worm.MW = MW; Worm.MH = MH; Worm.fat = wormFat;
 
-  return { W, H, LV, rng, inp, rankBy, packInts, unpackInts, unpackSt, genMaze, MAZE_SIZE, mazeCps, OX, RedLight, Maze, terrMap, gridParse, Terr, Worm };
+  return { W, H, LV, rng, inp, rankBy, packInts, unpackInts, packPath, unpackPath, packOrbs, unpackOrbs, unpackSt, genMaze, MAZE_SIZE, mazeCps, OX, RedLight, Maze, terrMap, gridParse, Terr, Worm };
 });

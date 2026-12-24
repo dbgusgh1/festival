@@ -358,7 +358,7 @@ async function startHost(code) {
       else if (redIt === 'look') { hush(); beep(988, 0.12, 'square'); setTimeout(() => beep(740, 0.2, 'square'), 140); }
       else if (redIt === 'peek') beep(620, 0.08, 'triangle');
     }
-    const W3 = 2 / 3, pos = id => { const p = S.st && S.st.p && S.st.p[id]; return !p ? [800, 450] : gid === 'maze' ? [MAZE_BOX.x + p[0] * MAZE_BOX.s, MAZE_BOX.y + p[1] * MAZE_BOX.s] : [p[0], p[1]]; };
+    const W3 = 2 / 3, WZ = 1600 / Sim.Worm.MW, pos = id => { const p = S.st && S.st.p && S.st.p[id]; return !p ? [800, 450] : gid === 'maze' ? [MAZE_BOX.x + p[0] * MAZE_BOX.s, MAZE_BOX.y + p[1] * MAZE_BOX.s] : [p[0], p[1]]; };
     (sim.takeEvents && gid !== 'ox' ? sim.takeEvents() : []).forEach(e => {
       if (gid === 'red') { const [x, y] = pos(e.id); if (e.t === 'out') { stat(e.id, 'out'); tell(e.id, { k: 'out' }); sweep(1400, 160, 0.35); (S.shots = S.shots || []).push({ x, y, t: S.t }); FX.pop(x, y - 50, '찌릿!', '#e63946', 34); FX.shake(6); } else { gp[e.id] = (gp[e.id] || 0) + 1; stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(x, y, 10); FX.pop(x, y - 60, e.rank + '등!', '#27b56a', 40); } }
       else if (gid === 'maze') { if (e.t === 'cp') { tell(e.id, { k: 'cp', n: e.n }); FX.pop(MAZE_BOX.x + e.x * MAZE_BOX.s, MAZE_BOX.y + e.y * MAZE_BOX.s - 20, '🚩' + e.n, '#27b56a', 26); beep(760, 0.08); } else if (e.t === 'crab') { stat(e.id, 'crab'); tell(e.id, { k: 'crab' }); FX.pop(e.x, e.y - 30, '집게!', '#e63946', 30); FX.burst(e.x, e.y, 10, ['#ff4d3d', '#fff']); beep(220, 0.15, 'square'); } else { stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(1560, sim.m.exit[1] * sim.T, 12); } }
@@ -371,7 +371,7 @@ async function startHost(code) {
         else if (e.t === 'cap' && e.st >= 3) { const [sx, sy] = terrToScreen(e.x, e.y); FX.pop(sx, sy - 60, `땅 ${e.st}칸 빼앗음!`, '#e63946', Math.min(48, 26 + e.st / 5)); beep(520, 0.12, 'square'); if (e.n >= 6) FX.pop(sx, sy - 22, '+' + e.n + '칸', TEAM[sim.p[e.id].tm].d, 26); }
         else if (e.t === 'cap' && e.n >= 6) { FX.pop(terrToScreen(e.x, e.y)[0], terrToScreen(e.x, e.y)[1] - 26, '+' + e.n + '칸', TEAM[sim.p[e.id].tm].d, Math.min(52, 24 + e.n / 6)); if (e.n >= 40) { FX.burst(...terrToScreen(e.x, e.y), 20, [TEAM[sim.p[e.id].tm].c, '#fff', '#ffd400']); beep(990, 0.1); } }
       }
-      else if (gid === 'worm') { if (e.t === 'die') { stat(e.id, 'die'); tell(e.id, { k: 'die', why: e.why, life: e.life, out: e.out }); if (e.out) FX.pop(e.x * W3, e.y * W3 - 30, nameOf(S.players[e.id]) + ' 탈락', '#e63946', 30); FX.burst(e.x * W3, e.y * W3, 18); } else if (e.t === 'big') FX.pop(e.x * W3, e.y * W3 - 20, '+4', '#e6398b', 30); }
+      else if (gid === 'worm') { if (e.t === 'die') { stat(e.id, 'die'); tell(e.id, { k: 'die', why: e.why, life: e.life, out: e.out }); if (e.out) FX.pop(e.x * WZ, e.y * WZ - 30, nameOf(S.players[e.id]) + ' 탈락', '#e63946', 30); FX.burst(e.x * WZ, e.y * WZ, 18); } else if (e.t === 'big') FX.pop(e.x * WZ, e.y * WZ - 20, '+8', '#e6398b', 30); }
       else if (gid === 'ox' && e.t === 'bump') { FX.ring(e.x, e.y, '#fff', 40); }
       else if (JOYDEF[gid]) JOYDEF[gid].fx(e, JH);
     });
@@ -463,8 +463,8 @@ async function startHost(code) {
   // 효과음: 소리 모음(SND)의 AudioContext 하나를 같이 쓴다(소리 켜기도 한 번이면 된다)
   function sweep(f1, f2, d, type) { try { const ac = SND.ctx(); if (!ac || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sawtooth'; o.frequency.setValueAtTime(f1, ac.currentTime); o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + d); g.gain.setValueAtTime(0.09, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d); o.connect(g); g.connect(SND.sfx()); o.start(); o.stop(ac.currentTime + d); } catch (e) { } }
   function beep(f, d, type) { try { const ac = SND.ctx(); if (!ac || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = type || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.08, t); g.gain.setValueAtTime(0.08, t + Math.max(0, d - 0.02)); g.gain.linearRampToValueAtTime(0, t + d); o.connect(g); g.connect(SND.sfx()); o.start(t); o.stop(t + d + 0.01); } catch (e) { } }   // 끝을 살짝 줄여 '틱' 소리가 나지 않게
-  /* 배경음악: 장면마다 어울리는 곡. 무궁화(목소리·정적이 게임)·박자 맞추기·초 세기(박자가 힌트가 됨)는 음악 없음 */
-  const BGM_NONE = { red: 1, beat: 1, ten: 1 }, BGM_ACTION = { maze: 1, terr: 1, worm: 1, mole: 1, marble: 1 };
+  /* 배경음악: 장면마다 어울리는 곡. 박자 맞추기·초 세기(박자가 힌트가 됨)는 음악 없음. 무궁화는 전용 곡(v4.9.2, 선생님 요청): 노래하는 동안 흐르다가 장승이 돌아보는 순간 뚝 멈춘다 */
+  const BGM_NONE = { beat: 1, ten: 1 }, BGM_ACTION = { maze: 1, terr: 1, worm: 1, mole: 1, marble: 1 };
   const bgmFor = P => {
     if (P.paused) return null;
     if (P.scene === 'lobby' || P.scene === 'map' || P.scene === 'fly') return 'lobby';
@@ -472,6 +472,7 @@ async function startHost(code) {
     if (P.scene !== 'game') return null;
     if (P.ph === 'result') return S.t - (S.resT || 0) > 5.5 ? 'lobby' : null;   // 팡파레가 끝난 뒤에 잔잔히
     if (BGM_NONE[P.gid]) return null;
+    if (P.gid === 'red') return 'red';
     if (JOYDEF[P.gid] && JOYDEF[P.gid].bgm === null) return null;   // v4.6 팡팡: 원본 멜로디를 게임이 직접 낸다
     return BGM_ACTION[P.gid] || JOYDEF[P.gid] ? 'action' : 'quiz';
   };
@@ -488,6 +489,7 @@ async function startHost(code) {
     if (P.scene !== 'lobby' && ctlHelp.isConnected) ctlHelp.remove();
     const lk = SND.locked(); if (lk !== host.lk) { host.lk = lk; hsnd.style.display = lk ? '' : 'none'; }
     const bg = bgmFor(P); if (bg !== host.bg && !lk) { host.bg = bg; SND.bgm(bg); }   // 입장이 끝나면 안내는 저절로 닫힌다(⚙ 진행 서랍에도 같은 버튼이 있다)
+    const dq = P.scene === 'game' && P.gid === 'red' && P.ph === 'play' && sim && sim.it === 'look' ? 0 : 1; if (dq !== host.dq && !lk) { host.dq = dq; SND.duck(dq); }
     const con = ctlOn(); if (con !== host.con) { host.con = con; gear.style.display = con ? 'none' : ''; if (con) { drawer.classList.add('hidden'); if (ctlHelp.isConnected) ctlHelp.remove(); } }
     c.setTransform(1, 0, 0, 1, 0, 0); c.save(); FX.pre(c);
     if (!(P.scene === 'game' && P.gid === 'ox')) OX3D.detach();
@@ -506,7 +508,7 @@ async function startHost(code) {
       const g = P.gid;
       if (G) { try { G.draw(c, S, Gs, ctx); } catch (err) { console.error(err); } }
       else if (g === 'ox') { c.clearRect(0, 0, 1600, 900); if (OX3D.ready) { OX3D.attach(ox3box); OX3D.frame({ st: S.st, pub: P, players: S.players, me: null, tv: true, nameOf: pl => nameOf(pl) }); } else drawOX2D(c, S, OX3D.failed); drawOXHud(c, S); } else if (g === 'red') drawRed(c, S); else if (g === 'maze') { c.fillStyle = '#1e7fd6'; c.fillRect(0, 0, 1600, 900); c.save(); c.translate(MAZE_BOX.x, MAZE_BOX.y); c.scale(MAZE_BOX.s, MAZE_BOX.s); drawMaze(c, S); c.restore(); hudMaze(c, S); }
-      else if (g === 'terr') { c.fillStyle = '#3a2f26'; c.fillRect(0, 0, 1600, 900); c.drawImage(terrBoardSmall(S), TERR_VIEW.x, TERR_VIEW.y); c.save(); c.translate(TERR_VIEW.x, TERR_VIEW.y); c.scale(TERR_VIEW.s, TERR_VIEW.s); drawTerr(c, S, true); c.restore(); hudTerr(c, S); } else if (g === 'worm') { c.save(); c.scale(1600 / 2400, 900 / 1350); drawWorm(c, S); c.restore(); hudWorm(c, S); }
+      else if (g === 'terr') { c.fillStyle = '#3a2f26'; c.fillRect(0, 0, 1600, 900); c.drawImage(terrBoardSmall(S), TERR_VIEW.x, TERR_VIEW.y); c.save(); c.translate(TERR_VIEW.x, TERR_VIEW.y); c.scale(TERR_VIEW.s, TERR_VIEW.s); drawTerr(c, S, true); c.restore(); hudTerr(c, S); } else if (g === 'worm') { c.save(); c.scale(1600 / Sim.Worm.MW, 900 / Sim.Worm.MH); drawWorm(c, S); c.restore(); hudWorm(c, S); }
       else if (JOYDEF[g]) JOYDEF[g].draw(c, S);
       if (P.practice) pill(c, '연습판', 20, 820, 28, '#ffd400', INK, 'left');
       if (P.ph === 'intro') overlayIntro(P); else if (P.ph === 'count') overlayCount(P); else if (P.ph === 'result') overlayResult(P);

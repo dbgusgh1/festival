@@ -633,40 +633,108 @@ function drawRed(c, S) {
   });
 }
 
-/* ══════════ 11 미로 — 보물섬 ══════════ */
-const mazeCache = {};
+/* ══════════ 11 미로 — 보물섬 ══════════
+   v4.9.2 새 디자인(선생님 요청, 길 찾기 규칙은 그대로): 바다 위의 섬 · 밀림이 덮인 바위 벽(위에서 비스듬히 본 입체) · 모래길 · 유적·횃불·보물.
+   바닥 그림은 2배 크기로 한 번만 그려 둔다(폰은 크게 확대해 보므로 흐려지지 않게). 움직이는 것(횃불·반짝임·물결)만 매 장면. */
+const mazeCache = {}, MZK = 2;
+function mzTile(c, x, y, w, h, r) {   // 모서리마다 둥글기가 다른 네모 [왼위, 오위, 오아래, 왼아래]
+  c.moveTo(x + r[0], y); c.lineTo(x + w - r[1], y); if (r[1]) c.quadraticCurveTo(x + w, y, x + w, y + r[1]); c.lineTo(x + w, y + h - r[2]); if (r[2]) c.quadraticCurveTo(x + w, y + h, x + w - r[2], y + h);
+  c.lineTo(x + r[3], y + h); if (r[3]) c.quadraticCurveTo(x, y + h, x, y + h - r[3]); c.lineTo(x, y + r[0]); if (r[0]) c.quadraticCurveTo(x, y, x + r[0], y);
+}
+function mzPalm(c, x, y, s, a) {
+  c.fillStyle = 'rgba(20,50,20,.35)'; c.beginPath(); c.ellipse(x + s * 0.16, y + s * 0.3, s * 0.85, s * 0.6, 0, 0, 7); c.fill();
+  for (let k = 0; k < 8; k++) { const g = a + k * 0.785 + (k % 2) * 0.12, ex = x + Math.cos(g) * s, ey = y + Math.sin(g) * s * 0.85, px = -Math.sin(g) * s * 0.24, py = Math.cos(g) * s * 0.24, mx = (x + ex) / 2, my = (y + ey) / 2 - s * 0.14;
+    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(mx + px, my + py, ex, ey); c.quadraticCurveTo(mx - px, my - py, x, y); c.fillStyle = k % 2 ? '#5fc04f' : '#3fa544'; c.fill(); c.strokeStyle = '#1f6a35'; c.lineWidth = s * 0.05; c.stroke();
+    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(mx, my, ex, ey); c.strokeStyle = 'rgba(220,255,170,.55)'; c.lineWidth = s * 0.04; c.stroke(); }
+  for (const [dx, dy] of [[-0.1, 0.05], [0.1, 0.07], [0, -0.08]]) { c.beginPath(); c.arc(x + dx * s, y + dy * s, s * 0.11, 0, 7); c.fillStyle = '#8a5a2b'; c.fill(); c.strokeStyle = '#4e2f12'; c.lineWidth = s * 0.03; c.stroke(); }
+}
+function mzTotem(c, x, y, s) {   // 돌 얼굴 유적
+  c.fillStyle = 'rgba(20,40,20,.35)'; c.beginPath(); c.ellipse(x + s * 0.08, y + s * 0.5, s * 0.42, s * 0.14, 0, 0, 7); c.fill();
+  const g = c.createLinearGradient(x - s * 0.35, 0, x + s * 0.35, 0); g.addColorStop(0, '#d3d0c2'); g.addColorStop(1, '#8f8d84'); c.fillStyle = g; c.strokeStyle = '#4b4a44'; c.lineWidth = s * 0.05;
+  c.beginPath(); mzTile(c, x - s * 0.32, y - s * 0.55, s * 0.64, s * 1.02, [s * 0.16, s * 0.16, s * 0.1, s * 0.1]); c.fill(); c.stroke();
+  c.fillStyle = '#4b4a44'; c.fillRect(x - s * 0.24, y - s * 0.26, s * 0.48, s * 0.07); for (const d of [-1, 1]) { c.beginPath(); c.arc(x + d * s * 0.13, y - s * 0.1, s * 0.07, 0, 7); c.fillStyle = '#2d2c28'; c.fill(); c.beginPath(); c.arc(x + d * s * 0.13, y - s * 0.1, s * 0.03, 0, 7); c.fillStyle = '#ffd94a'; c.fill(); }
+  c.fillStyle = '#6d6b63'; c.fillRect(x - s * 0.05, y - s * 0.14, s * 0.1, s * 0.24); c.fillStyle = '#2d2c28'; c.fillRect(x - s * 0.16, y + s * 0.2, s * 0.32, s * 0.09); c.fillStyle = 'rgba(80,160,70,.8)'; c.beginPath(); c.arc(x - s * 0.22, y - s * 0.5, s * 0.1, 0, 7); c.arc(x - s * 0.08, y - s * 0.54, s * 0.08, 0, 7); c.fill();
+}
 function mazeLayer(seed, size) {
   size = size || [20, 11]; const key = seed + ':' + size;
   if (mazeCache[key]) return mazeCache[key];
-  const m = Sim.genMaze(seed, size[0], size[1], size[2] ? 0 : 0.12), T = 1600 / m.tw, cv = document.createElement('canvas'); cv.width = 1600; cv.height = Math.ceil(m.th * T);
-  const c = cv.getContext('2d'), r = Sim.rng(seed + 5);
-  const sea = c.createLinearGradient(0, 0, 0, cv.height); sea.addColorStop(0, '#2b9be6'); sea.addColorStop(1, '#1667b8'); c.fillStyle = sea; c.fillRect(0, 0, cv.width, cv.height);
-  for (let y = 0; y < m.th; y++) for (let x = 0; x < m.tw; x++) {
-    if (m.t[y * m.tw + x]) { if (r() < 0.5) { c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 3; c.beginPath(); c.arc(x * T + T * 0.3 + r() * T * 0.4, y * T + T * 0.5, T * 0.18, Math.PI, 0); c.stroke(); } }
-    else { c.fillStyle = '#e9c97a'; c.fillRect(x * T - 3, y * T - 3, T + 6, T + 6); }
-  }
-  for (let y = 0; y < m.th; y++) for (let x = 0; x < m.tw; x++) if (!m.t[y * m.tw + x]) {
-    c.fillStyle = '#f6e3a1'; c.fillRect(x * T, y * T, T, T);
-    c.fillStyle = 'rgba(190,150,70,.5)'; for (let k = 0; k < 3; k++) c.fillRect(x * T + r() * T, y * T + r() * T, 3, 3);
-    if (r() < 0.05) txt(c, ['🐚', '⭐', '🐚'][(r() * 3) | 0], x * T + T / 2, y * T + T / 2, T * 0.4);
-  }
-  c.strokeStyle = '#0d4f8f'; c.lineWidth = 4;
-  for (let y = 0; y < m.th; y++) for (let x = 0; x < m.tw; x++) if (!m.t[y * m.tw + x]) {
-    const w = (dx, dy) => { const nx = x + dx, ny = y + dy; return nx < 0 || ny < 0 || nx >= m.tw || ny >= m.th ? dx <= 0 : m.t[ny * m.tw + nx]; };
-    c.beginPath();
-    if (w(0, -1)) { c.moveTo(x * T, y * T); c.lineTo(x * T + T, y * T); } if (w(0, 1)) { c.moveTo(x * T, y * T + T); c.lineTo(x * T + T, y * T + T); }
-    if (w(-1, 0)) { c.moveTo(x * T, y * T); c.lineTo(x * T, y * T + T); } if (w(1, 0)) { c.moveTo(x * T + T, y * T); c.lineTo(x * T + T, y * T + T); }
-    c.stroke();
-  }
-  // 체크포인트 줄: 이 줄을 넘으면 게에 잡혀도 여기서 다시 출발
-  Sim.mazeCps(m.tw).forEach((cx, n) => {
-    const X = (cx + 0.5) * T; c.save(); c.setLineDash([T * 0.25, T * 0.2]); c.strokeStyle = 'rgba(39,181,106,.75)'; c.lineWidth = Math.max(3, T * 0.08); c.beginPath(); c.moveTo(X, 0); c.lineTo(X, cv.height); c.stroke(); c.restore();
-    for (const fy of [T * 0.55, cv.height - T * 0.45]) { c.fillStyle = '#5a3e1b'; c.fillRect(X - 2, fy - T * 0.35, 4, T * 0.6); c.fillStyle = '#27b56a'; c.beginPath(); c.moveTo(X + 2, fy - T * 0.35); c.lineTo(X + T * 0.45, fy - T * 0.22); c.lineTo(X + 2, fy - T * 0.08); c.fill(); txt(c, String(n + 1), X + T * 0.18, fy - T * 0.22, T * 0.2, '#fff'); }
+  for (const k in mazeCache) delete mazeCache[k];   // 큰 그림이라 하나만 갖고 있는다
+  const m = Sim.genMaze(seed, size[0], size[1], size[2] ? 0 : 0.12), T = 1600 / m.tw, cv = document.createElement('canvas'), W = 1600, H = Math.ceil(m.th * T); cv.width = W * MZK; cv.height = H * MZK;
+  const c = cv.getContext('2d'), r = Sim.rng(seed + 5), fx = [], TW = m.tw, TH = m.th; c.scale(MZK, MZK); c.lineJoin = c.lineCap = 'round';
+  const edge = (x, y) => x <= 0 || y <= 0 || x >= TW - 1 || y >= TH - 1, wall = (x, y) => x < 0 || y < 0 || x >= TW || y >= TH || !!m.t[y * TW + x], jung = (x, y) => wall(x, y) && !edge(x, y);
+  const each = (f, fn) => { for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (f(x, y)) fn(x, y, x * T, y * T); }, open = (x, y) => !wall(x, y);
+  // 1) 바다: 바깥 한 줄. 섬 쪽으로 갈수록 얕고 밝다
+  const sea = c.createLinearGradient(0, 0, 0, H); sea.addColorStop(0, '#1c86cf'); sea.addColorStop(0.5, '#2aa5dd'); sea.addColorStop(1, '#1676bd'); c.fillStyle = sea; c.fillRect(0, 0, W, H);
+  const isle = p => { c.beginPath(); mzTile(c, T - p, T - p, W - 2 * T + 2 * p, H - 2 * T + 2 * p, [T * 0.5, T * 0.5, T * 0.5, T * 0.5]); };
+  c.fillStyle = 'rgba(120,226,232,.55)'; isle(T * 0.42); c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = T * 0.07; isle(T * 0.2); c.stroke(); c.fillStyle = '#f0d48e'; isle(T * 0.1); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = T * 0.05; for (let k = 0; k < 90; k++) { const s = (r() * 4) | 0, a = r(), x = s < 2 ? a * W : s === 2 ? T * 0.25 : W - T * 0.25, y = s === 0 ? T * 0.22 : s === 1 ? H - T * 0.22 : a * H; c.beginPath(); c.arc(x, y, T * 0.12, Math.PI * 1.1, Math.PI * 1.9); c.stroke(); }
+  // 2) 모래길
+  const sand = c.createLinearGradient(0, 0, W, H); sand.addColorStop(0, '#fbe9b4'); sand.addColorStop(0.5, '#f4d995'); sand.addColorStop(1, '#f8e2a6');
+  c.fillStyle = sand; c.beginPath(); each(open, (x, y, X, Y) => c.rect(X - 0.6, Y - 0.6, T + 1.2, T + 1.2)); c.fill();
+  c.save(); c.clip();
+  for (let k = 0; k < 220; k++) { c.fillStyle = k % 2 ? 'rgba(255,248,215,.35)' : 'rgba(206,158,82,.14)'; c.beginPath(); c.ellipse(r() * W, r() * H, T * (0.5 + r()), T * (0.25 + r() * 0.4), r() * 3, 0, 7); c.fill(); }
+  c.fillStyle = 'rgba(160,112,48,.4)'; for (let k = 0; k < 5200; k++) { const z = 0.6 + r() * 1.1; c.fillRect(r() * W, r() * H, z, z); } c.fillStyle = 'rgba(255,255,240,.75)'; for (let k = 0; k < 2200; k++) c.fillRect(r() * W, r() * H, 1, 1);
+  c.strokeStyle = 'rgba(178,130,62,.35)'; c.lineWidth = 1.1; for (let k = 0; k < 420; k++) { const x = r() * W, y = r() * H; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + T * 0.2, y - T * 0.09, x + T * 0.4, y); c.stroke(); }
+  c.restore();
+  // 3) 길 위의 작은 것들: 조개·불가사리·자갈·발자국·나무다리
+  const near = (x, y, p) => Math.abs(x - p[0]) + Math.abs(y - p[1]) < 3;
+  each(open, (x, y, X, Y) => {
+    if (near(x, y, m.start) || near(x, y, m.exit)) return; const q = r(), cx = X + T * (0.3 + r() * 0.4), cy = Y + T * (0.35 + r() * 0.35), hz = open(x - 1, y) && open(x + 1, y) && wall(x, y - 1) && wall(x, y + 1), vt = open(x, y - 1) && open(x, y + 1) && wall(x - 1, y) && wall(x + 1, y);
+    if (q < 0.055 && (hz || vt)) {   // 나무다리(밑은 물웅덩이)
+      c.save(); c.translate(X + T / 2, Y + T / 2); if (vt) c.rotate(Math.PI / 2); c.fillStyle = '#49bcd6'; c.fillRect(-T * 0.42, -T / 2, T * 0.84, T); c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(-T * 0.42, -T / 2, T * 0.05, T); c.fillRect(T * 0.37, -T / 2, T * 0.05, T);
+      for (let k = 0; k < 6; k++) { c.fillStyle = k % 2 ? '#b9793c' : '#cb8b49'; c.strokeStyle = '#7a4a1e'; c.lineWidth = T * 0.025; const bx = -T * 0.5 + k * T * 0.167; c.fillRect(bx, -T * 0.4, T * 0.15, T * 0.8); c.strokeRect(bx, -T * 0.4, T * 0.15, T * 0.8); } c.restore();
+    } else if (q < 0.10) { c.fillStyle = ['#ff8f7a', '#ffb14e', '#ff7fa8'][(r() * 3) | 0]; c.strokeStyle = 'rgba(140,50,30,.7)'; c.lineWidth = T * 0.025; const a = r() * 6; c.beginPath(); for (let k = 0; k < 10; k++) { const R = T * (k % 2 ? 0.075 : 0.17), g = a + k * 0.628; c.lineTo(cx + Math.cos(g) * R, cy + Math.sin(g) * R); } c.closePath(); c.fill(); c.stroke(); }
+    else if (q < 0.15) { const s = T * 0.14; c.fillStyle = r() < 0.5 ? '#fff3ec' : '#ffd9e4'; c.strokeStyle = '#b9806f'; c.lineWidth = T * 0.022; c.beginPath(); c.arc(cx, cy, s, Math.PI, 0); c.lineTo(cx + s * 0.25, cy + s * 0.7); c.lineTo(cx - s * 0.25, cy + s * 0.7); c.closePath(); c.fill(); c.stroke(); for (const d of [-0.5, 0, 0.5]) { c.beginPath(); c.moveTo(cx, cy + s * 0.6); c.lineTo(cx + d * s * 1.2, cy - s * 0.75); c.stroke(); } }
+    else if (q < 0.24) for (let k = 0; k < 3; k++) { const px = X + T * (0.2 + r() * 0.6), py = Y + T * (0.35 + r() * 0.5), s = T * (0.04 + r() * 0.05); c.fillStyle = 'rgba(120,85,40,.35)'; c.beginPath(); c.ellipse(px + s * 0.4, py + s * 0.6, s, s * 0.6, 0, 0, 7); c.fill(); c.fillStyle = '#c9c2ae'; c.beginPath(); c.ellipse(px, py, s, s * 0.8, 0, 0, 7); c.fill(); }
+    else if (q < 0.32 && (hz || vt)) { c.fillStyle = 'rgba(170,120,55,.4)'; for (let k = 0; k < 4; k++) { const u = X + T * (0.12 + k * 0.24), v = Y + T * (k % 2 ? 0.42 : 0.58); c.beginPath(); if (hz) c.ellipse(u, v, T * 0.07, T * 0.045, 0, 0, 7); else c.ellipse(X + (v - Y), Y + (u - X), T * 0.045, T * 0.07, 0, 0, 7); c.fill(); } }
   });
-  const ex = (m.exit[0] - 0.5) * T, ey = (m.exit[1] + 0.1) * T;
-  rr(c, ex, ey, T * 1.3, T * 0.8, 6, '#b5651d', '#3a2a1a', 4); rr(c, ex, ey, T * 1.3, T * 0.3, 6, '#ffd400', '#3a2a1a', 4); txt(c, '✦', ex + T * 0.65, ey - T * 0.15, T * 0.4, '#fff7c2', 'center', '#b5651d');
-  txt(c, '출발', (m.start[0] + 0.5) * T, (m.start[1] - 0.45) * T, Math.max(16, T * 0.4), '#e63946', 'center', '#fff');
-  return (mazeCache[key] = { cv, m, T });
+  // 4) 벽 그림자 → 바위 앞면 → 밀림 윗면
+  const FH = T * 0.36, RR = T * 0.3;
+  const cor = (x, y) => [!jung(x, y - 1) && !jung(x - 1, y) ? RR : 0, !jung(x, y - 1) && !jung(x + 1, y) ? RR : 0, !jung(x, y + 1) && !jung(x + 1, y) ? RR : 0, !jung(x, y + 1) && !jung(x - 1, y) ? RR : 0];
+  const body = (dx, dy, g) => { c.beginPath(); each(jung, (x, y, X, Y) => mzTile(c, X + dx - g, Y + dy - g, T + 2 * g, T + 2 * g, cor(x, y))); };
+  c.save(); c.beginPath(); each(open, (x, y, X, Y) => c.rect(X - 0.5, Y - 0.5, T + 1, T + 1)); c.clip(); c.fillStyle = 'rgba(92,58,16,.20)'; body(T * 0.2, T * 0.26, 0); c.fill(); c.fillStyle = 'rgba(92,58,16,.24)'; body(T * 0.1, T * 0.13, 0); c.fill(); c.restore();
+  c.fillStyle = '#5b3c20'; body(0, 0, 0.8); c.fill(); c.fillStyle = '#a3754a'; body(0, 0, -T * 0.02); c.fill();
+  each((x, y) => jung(x, y) && !jung(x, y + 1), (x, y, X, Y) => {   // 앞면: 층이 진 바위 + 덩굴
+    const y0 = Y + T - FH, l = jung(x - 1, y) ? 0 : RR * 0.55, w = T - l - (jung(x + 1, y) ? 0 : RR * 0.55); const g = c.createLinearGradient(0, y0, 0, Y + T); g.addColorStop(0, 'rgba(60,34,14,.55)'); g.addColorStop(0.45, 'rgba(255,214,150,.12)'); g.addColorStop(1, 'rgba(60,34,14,.42)'); c.fillStyle = g; c.fillRect(X + l * 0.5, y0, w + l * 0.5, FH - T * 0.02);
+    c.strokeStyle = 'rgba(74,44,20,.6)'; c.lineWidth = T * 0.022; for (let k = 0; k < 2; k++) { const u = X + l + r() * w; c.beginPath(); c.moveTo(u, y0 + FH * 0.25); c.lineTo(u + (r() - 0.5) * T * 0.1, Y + T - FH * 0.12); c.stroke(); } c.beginPath(); c.moveTo(X + l, y0 + FH * 0.62); c.lineTo(X + l + w, y0 + FH * (0.55 + r() * 0.15)); c.stroke();
+    if (r() < 0.45) { const u = X + l + r() * w, n = 2 + ((r() * 3) | 0); c.strokeStyle = '#2f7d3a'; c.lineWidth = T * 0.035; c.beginPath(); c.moveTo(u, y0); c.lineTo(u, y0 + n * FH * 0.2); c.stroke(); c.fillStyle = '#5dbb52'; for (let k = 0; k <= n; k++) { c.beginPath(); c.ellipse(u + (k % 2 ? 1 : -1) * T * 0.045, y0 + k * FH * 0.19, T * 0.05, T * 0.032, k % 2 ? 0.6 : -0.6, 0, 7); c.fill(); } }
+  });
+  const top = g => { c.beginPath(); each(jung, (x, y, X, Y) => { const R = cor(x, y), s = jung(x, y + 1); mzTile(c, X - g, Y - T * 0.08 - g, T + 2 * g, (s ? T * 1.08 + 1 : T * 1.08 - FH) + 2 * g, s ? [R[0], R[1], 0, 0] : [Math.min(R[0], T * 0.3), Math.min(R[1], T * 0.3), jung(x + 1, y) ? 0 : RR * 0.8, jung(x - 1, y) ? 0 : RR * 0.8]); }); };
+  c.fillStyle = '#1d5a30'; top(T * 0.045); c.fill(); c.fillStyle = '#3a9a45'; top(0); c.fill();
+  c.save(); top(0); c.clip();
+  each(jung, (x, y, X, Y) => { for (let k = 0; k < 7; k++) { const u = X + r() * T, v = Y - T * 0.05 + r() * T, s = T * (0.13 + r() * 0.13); c.fillStyle = '#2b7f3b'; c.beginPath(); c.arc(u, v + s * 0.35, s, 0, 7); c.fill(); c.fillStyle = ['#4fb04a', '#5fbf50', '#45a548'][k % 3]; c.beginPath(); c.arc(u, v, s, 0, 7); c.fill(); c.fillStyle = 'rgba(205,245,140,.5)'; c.beginPath(); c.arc(u - s * 0.28, v - s * 0.32, s * 0.38, 0, 7); c.fill(); } });
+  c.restore();
+  c.strokeStyle = 'rgba(214,250,150,.65)'; c.lineWidth = T * 0.045; each((x, y) => jung(x, y) && !jung(x, y - 1), (x, y, X, Y) => { const R = cor(x, y); c.beginPath(); c.moveTo(X + R[0], Y - T * 0.04); c.lineTo(X + T - R[1], Y - T * 0.04); c.stroke(); });
+  // 5) 벽 위의 장식: 꽃·야자수·돌 유적·횃불(횃불 불꽃은 움직임)
+  const used = new Set(); each(jung, (x, y, X, Y) => {
+    const q = r(), s = !jung(x, y + 1), cy = Y + (s ? T * 0.26 : T * 0.42), cx = X + T / 2, lone = ![[-1, 0], [0, -1], [-1, -1], [1, -1]].some(d => used.has((x + d[0]) + ':' + (y + d[1])));
+    if (q < 0.12 && lone) { used.add(x + ':' + y); mzPalm(c, cx, cy, T * 0.56, r() * 6); }
+    else if (q < 0.155 && lone) { used.add(x + ':' + y); mzTotem(c, cx, cy - T * 0.05, T * 0.72); }
+    else if (q < 0.20 && s && lone && fx.length < 18) { used.add(x + ':' + y); const u = cx, v = Y + T - FH * 0.55; c.fillStyle = '#5b3516'; c.fillRect(u - T * 0.045, v - T * 0.2, T * 0.09, T * 0.34); c.fillStyle = '#d6a53a'; c.fillRect(u - T * 0.085, v - T * 0.23, T * 0.17, T * 0.07); fx.push([u, v - T * 0.27, r() * 6]); }
+    else if (q < 0.42) { const col = ['#ff6fa3', '#fff', '#ffd23f', '#b98bff'][(r() * 4) | 0]; for (let n = 0; n < 2 + r() * 2; n++) { const u = X + T * (0.2 + r() * 0.6), v = cy + T * (r() - 0.5) * 0.4, z = T * 0.05; for (let k = 0; k < 5; k++) { c.fillStyle = col; c.beginPath(); c.arc(u + Math.cos(k * 1.257) * z, v + Math.sin(k * 1.257) * z, z * 0.7, 0, 7); c.fill(); } c.fillStyle = '#ffb300'; c.beginPath(); c.arc(u, v, z * 0.55, 0, 7); c.fill(); } }
+  });
+  // 6) 바다 위 배·통 (바깥 줄)
+  for (let k = 0; k < 7; k++) { const x = W * (0.08 + 0.13 * k) + r() * 30, y = k % 2 ? T * 0.36 : H - T * 0.34, s = T * 0.26; c.fillStyle = '#b06a30'; c.strokeStyle = '#5b3212'; c.lineWidth = T * 0.03; if (k % 3) { c.beginPath(); c.ellipse(x, y, s * 0.62, s * 0.75, 0.3, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.moveTo(x - s * 0.55, y - s * 0.15); c.lineTo(x + s * 0.6, y - s * 0.05); c.moveTo(x - s * 0.55, y + s * 0.3); c.lineTo(x + s * 0.5, y + s * 0.36); c.stroke(); } else { c.beginPath(); c.moveTo(x - s * 1.5, y); c.lineTo(x + s * 1.5, y); c.lineTo(x + s, y + s * 0.65); c.lineTo(x - s, y + s * 0.65); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#fff7e2'; c.beginPath(); c.moveTo(x + s * 0.05, y - s * 1.15); c.lineTo(x + s * 0.95, y - s * 0.12); c.lineTo(x + s * 0.05, y - s * 0.12); c.closePath(); c.fill(); c.stroke(); } }
+  // 7) 체크포인트: 길 칸마다 초록 깔개, 위아래 끝에는 큰 깃발. 이 줄을 넘으면 게에 잡혀도 여기서 다시 출발
+  Sim.mazeCps(TW).forEach((cx, n) => {
+    const X = cx * T; for (let y = 0; y < TH; y++) if (open(cx, y)) { const Y = y * T; c.fillStyle = 'rgba(39,190,106,.55)'; c.fillRect(X + T * 0.12, Y, T * 0.76, T); c.strokeStyle = '#eafff0'; c.lineWidth = T * 0.09; for (const u of [0.32, 0.56]) { c.beginPath(); c.moveTo(X + T * u, Y + T * 0.24); c.lineTo(X + T * (u + 0.15), Y + T * 0.5); c.lineTo(X + T * u, Y + T * 0.76); c.stroke(); } }
+    for (const fy of [T * 0.95, H - T * 0.12]) { const px = X + T * 0.5; c.strokeStyle = '#5a3e1b'; c.lineWidth = T * 0.08; c.beginPath(); c.moveTo(px, fy); c.lineTo(px, fy - T * 0.86); c.stroke(); c.fillStyle = '#1fae62'; c.strokeStyle = '#0c6b38'; c.lineWidth = T * 0.03; c.beginPath(); c.moveTo(px + 1, fy - T * 0.86); c.quadraticCurveTo(px + T * 0.45, fy - T * 0.98, px + T * 0.8, fy - T * 0.76); c.lineTo(px + T * 0.62, fy - T * 0.6); c.lineTo(px + T * 0.8, fy - T * 0.4); c.quadraticCurveTo(px + T * 0.4, fy - T * 0.56, px + 1, fy - T * 0.42); c.closePath(); c.fill(); c.stroke(); txt(c, String(n + 1), px + T * 0.32, fy - T * 0.64, T * 0.36, '#fff'); }
+  });
+  // 8) 출발 광장과 보물 상자
+  const sx = (m.start[0] + 0.5) * T, sy = (m.start[1] + 0.5) * T; c.strokeStyle = '#e63946'; c.lineWidth = T * 0.07; c.setLineDash([T * 0.16, T * 0.14]); c.beginPath(); c.arc(sx, sy, T * 0.4, 0, 7); c.stroke(); c.setLineDash([]);
+  rr(c, sx - T * 0.95, sy - T * 1.12, T * 1.5, T * 0.55, T * 0.1, '#c98a4a', '#6b3f17', 3); txt(c, '출발', sx - T * 0.2, sy - T * 0.83, T * 0.4, '#fff', 'center', '#6b3f17');
+  const ex = (m.exit[0] + 0.32) * T, ey = (m.exit[1] + 0.5) * T, z = T * 0.92; const gl = c.createRadialGradient(ex, ey, 0, ex, ey, T * 1.3); gl.addColorStop(0, 'rgba(255,240,140,.95)'); gl.addColorStop(1, 'rgba(255,220,80,0)'); c.fillStyle = gl; c.fillRect(ex - T * 1.3, ey - T * 1.3, T * 2.6, T * 2.6);
+  c.strokeStyle = '#5b2f0d'; c.lineWidth = z * 0.06; c.fillStyle = '#8f4f1d'; c.beginPath(); mzTile(c, ex - z * 0.5, ey - z * 0.55, z, z * 0.42, [z * 0.2, z * 0.2, 0, 0]); c.fill(); c.stroke();
+  for (let k = 0; k < 16; k++) { c.fillStyle = k % 3 ? '#ffd23f' : '#fff09a'; c.strokeStyle = '#b57a06'; c.lineWidth = z * 0.025; c.beginPath(); c.ellipse(ex - z * 0.38 + r() * z * 0.76, ey - z * (0.05 + r() * 0.22), z * 0.09, z * 0.075, 0, 0, 7); c.fill(); c.stroke(); } for (const [u, q] of [[-0.2, '#ff4d6d'], [0.22, '#3fc1ff']]) { c.fillStyle = q; c.beginPath(); c.moveTo(ex + u * z, ey - z * 0.34); c.lineTo(ex + u * z + z * 0.09, ey - z * 0.23); c.lineTo(ex + u * z, ey - z * 0.1); c.lineTo(ex + u * z - z * 0.09, ey - z * 0.23); c.closePath(); c.fill(); }
+  c.strokeStyle = '#5b2f0d'; c.lineWidth = z * 0.06; c.fillStyle = '#b96a2b'; c.beginPath(); mzTile(c, ex - z * 0.52, ey - z * 0.02, z * 1.04, z * 0.46, [0, 0, z * 0.08, z * 0.08]); c.fill(); c.stroke(); c.fillStyle = '#ffd23f'; for (const u of [-0.42, 0.28]) c.fillRect(ex + u * z, ey, z * 0.14, z * 0.42); c.beginPath(); c.arc(ex, ey + z * 0.14, z * 0.12, 0, 7); c.fill(); c.stroke();
+  return (mazeCache[key] = { cv, m, T, H, fx, chest: [ex, ey, z] });
+}
+function mazeGlow() { return sprite('mzglow', 96, 96, (c, w) => { const g = c.createRadialGradient(48, 48, 0, 48, 48, 48); g.addColorStop(0, 'rgba(255,214,96,.75)'); g.addColorStop(0.4, 'rgba(255,170,50,.28)'); g.addColorStop(1, 'rgba(255,150,30,0)'); c.fillStyle = g; c.fillRect(0, 0, w, w); }); }
+function mazeFx(c, L, t) {   // 움직이는 것: 횃불 불꽃, 보물 반짝임
+  const T = L.T, G = mazeGlow();
+  for (const [x, y, p] of L.fx) { if (!inView(x, y, T * 1.5)) continue; const f = 1 + Math.sin(t * 9 + p) * 0.12, R = T * 1.05 * f; c.drawImage(G, x - R, y - R, 2 * R, 2 * R);
+    for (const [k, col] of [[1, '#ff8a1f'], [0.6, '#ffe27a']]) { const h = T * 0.3 * k * f, w = T * 0.11 * k; c.fillStyle = col; c.beginPath(); c.moveTo(x + Math.sin(t * 11 + p) * T * 0.04, y - h); c.quadraticCurveTo(x + w * 1.5, y - h * 0.2, x, y + T * 0.07); c.quadraticCurveTo(x - w * 1.5, y - h * 0.2, x + Math.sin(t * 11 + p) * T * 0.04, y - h); c.fill(); } }
+  const [ex, ey, z] = L.chest; if (inView(ex, ey, T * 2)) for (let k = 0; k < 6; k++) { const u = (t * 0.7 + k / 6) % 1, a = k * 2.4, x = ex + Math.cos(a) * z * 0.6, y = ey - z * 0.1 - u * z * 0.75, s = z * 0.12 * Math.sin(u * Math.PI); c.fillStyle = '#fffbe0'; c.beginPath(); c.moveTo(x, y - s * 1.6); c.lineTo(x + s * 0.35, y - s * 0.35); c.lineTo(x + s * 1.6, y); c.lineTo(x + s * 0.35, y + s * 0.35); c.lineTo(x, y + s * 1.6); c.lineTo(x - s * 0.35, y + s * 0.35); c.lineTo(x - s * 1.6, y); c.lineTo(x - s * 0.35, y - s * 0.35); c.closePath(); c.fill(); }
 }
 function drawCrab(c, x, y, s, dx, t) {
   c.save(); c.translate(x, y); const w = Math.sin(t * 14) * 0.25;
@@ -680,8 +748,9 @@ function drawCrab(c, x, y, s, dx, t) {
 }
 function drawMaze(c, S) {
   const L = mazeLayer(S.pub.seed, S.pub.mz), st = S.st || {}, t = S.t;
-  if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(L.cv.width, Math.ceil(VIEWBOX.x1)), y1 = Math.min(L.cv.height, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(L.cv, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
-  else c.drawImage(L.cv, 0, 0);
+  if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(1600, Math.ceil(VIEWBOX.x1)), y1 = Math.min(L.H, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(L.cv, x0 * MZK, y0 * MZK, (x1 - x0) * MZK, (y1 - y0) * MZK, x0, y0, x1 - x0, y1 - y0); }
+  else c.drawImage(L.cv, 0, 0, 1600, L.H);
+  mazeFx(c, L, t);
   const cr = st.cr || [];
   for (let k = 0; k < cr.length; k += 3) {
     if (!inView(cr[k], cr[k + 1], 60)) continue; const d = lerpTo(S.disp, 'crab' + k, cr[k], cr[k + 1], 0.4);
@@ -700,14 +769,14 @@ function drawMaze(c, S) {
 const MAZE_BOX = { y: 64, s: (900 - 64) / 900, x: (1600 - 1600 * (900 - 64) / 900) / 2 };
 function hudMaze(c, S) {
   const st = S.st || {}, ps = st.p || {};
-  c.fillStyle = '#0f4c86'; c.fillRect(0, 0, 1600, 64);
-  txt(c, '🏝 보물섬 미로', 24, 33, 30, '#fff', 'left');
+  c.fillStyle = '#8a5426'; c.fillRect(0, 0, 1600, 64); c.fillStyle = '#a5682f'; c.fillRect(0, 0, 1600, 20); c.fillRect(0, 42, 1600, 19); c.fillStyle = '#5b3212'; c.fillRect(0, 60, 1600, 4); c.fillRect(0, 20, 1600, 2); c.fillRect(0, 41, 1600, 2);   // 나무 판자
+  txt(c, '🏝 보물섬 미로', 24, 33, 30, '#fff', 'left', '#4a270c');
   if (S.pub.lv) pill(c, '난이도 ' + LVNAME[S.pub.lv], 250, 32, 22, LVCOL[S.pub.lv], '#fff', 'left');
   const sl = Math.ceil(st.left || 0), warn = st.left <= 10 && st.ph === 'play';
   card(c, 1336, 6, 252, 52, 18, warn ? '#ffe3e3' : '#fff', 3, 3);
   txt(c, st.ph === 'play' ? '남은 시간 ' + (sl >= 60 ? ((sl / 60) | 0) + '분 ' + String(sl % 60).padStart(2, '0') + '초' : sl + '초') : '준비', 1462, 33, 28, warn ? '#e63946' : '#222');
   const fin = Object.keys(ps).filter(id => ps[id][2] === 'fin').sort((a, b) => ps[a][3] - ps[b][3]).slice(0, 5);
-  txt(c, fin.length ? '🏆 ' + fin.map(id => `${ps[id][3]}등 ${nameOf(S.players[id])}`).join(' · ') : '오른쪽 끝 보물 상자를 찾아라!', 860, 33, 24, '#ffe27a');
+  txt(c, fin.length ? '🏆 ' + fin.map(id => `${ps[id][3]}등 ${nameOf(S.players[id])}`).join(' · ') : '오른쪽 끝 보물 상자를 찾아라!', 860, 33, 24, '#ffe27a', 'center', '#4a270c');
 }
 
 /* ══════════ 13 땅따먹기 — 4가지 큰 맵 ══════════ */
@@ -987,10 +1056,10 @@ function terrLegend(c, S) {
 let wormBg = null;   // 사탕 나라 바닥은 한 번만 그려 두고 매 장면 붙여 쓴다(렉 방지)
 function wormBack() {
   if (wormBg) return wormBg;
-  const MW = 2400, MH = 1350, cv = document.createElement('canvas'); cv.width = MW; cv.height = MH; const c = cv.getContext('2d');
+  const MW = Sim.Worm.MW, MH = Sim.Worm.MH, cv = document.createElement('canvas'); cv.width = MW; cv.height = MH; const c = cv.getContext('2d');
   c.fillStyle = '#ffe3f1'; c.fillRect(0, 0, MW, MH);
   c.fillStyle = 'rgba(255,255,255,.7)'; for (let y = 0; y < MH; y += 150) for (let x = (y / 150 % 2) * 75; x < MW; x += 150) { c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill(); }
-  c.fillStyle = 'rgba(255,170,210,.25)'; for (let k = 0; k < 14; k++) { c.beginPath(); c.arc((k * 397) % MW, (k * 241) % MH, 90 + (k % 3) * 40, 0, 7); c.fill(); }
+  c.fillStyle = 'rgba(255,170,210,.25)'; for (let k = 0; k < 28; k++) { c.beginPath(); c.arc((k * 397) % MW, (k * 241) % MH, 90 + (k % 3) * 40, 0, 7); c.fill(); }
   c.lineWidth = 18; c.strokeStyle = '#ff8fc7'; c.strokeRect(9, 9, MW - 18, MH - 18); c.setLineDash([30, 30]); c.strokeStyle = '#fff'; c.lineWidth = 8; c.strokeRect(9, 9, MW - 18, MH - 18); c.setLineDash([]);
   return (wormBg = cv);
 }
@@ -1035,7 +1104,7 @@ function wormSync(S) {
   return M;
 }
 function drawWorm(c, S) {
-  const st = S.st || {}, t = S.t, MW = 2400, MH = 1350, WS = wormSync(S);
+  const st = S.st || {}, t = S.t, WS = wormSync(S);
   if (VIEWBOX) { const Wb = wormBack(), x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(Wb.width, Math.ceil(VIEWBOX.x1)), y1 = Math.min(Wb.height, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(Wb, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
   else c.drawImage(wormBack(), 0, 0);
   const ob = st.ob || [];
@@ -1059,10 +1128,11 @@ function drawWorm(c, S) {
     const [body, line] = charCol(pl.c);
     c.lineCap = 'round'; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) c.lineTo(pts[k], pts[k + 1]);
-    c.strokeStyle = line; c.lineWidth = 34; c.stroke(); c.strokeStyle = body; c.lineWidth = 26; c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 6; c.setLineDash([10, 30]); c.lineDashOffset = -t * 40; c.stroke(); c.setLineDash([]);
+    const F = Sim.Worm.fat(len);   // v4.9.2 길수록 굵게
+    c.strokeStyle = line; c.lineWidth = 34 * F; c.stroke(); c.strokeStyle = body; c.lineWidth = 34 * F - 8; c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 6 * F; c.setLineDash([10, 30]); c.lineDashOffset = -t * 40; c.stroke(); c.setLineDash([]);
     const dir = sm && sm.path ? sm.dir : pts.length >= 4 ? Math.atan2(pts[1] - pts[3], pts[0] - pts[2]) : 0;
-    drawChar(c, pts[0], pts[1], 21, pl.c, { face: 'smile', dir, nofeet: true, name: S.phone ? (id === S.me ? '나 ' + len : '') : nameOf(pl) + ' ' + len, nameCol: id === S.me ? '#e63946' : '#222', nameSize: S.phone ? 16 : 24 });
+    drawChar(c, pts[0], pts[1], 21 * F, pl.c, { face: 'smile', dir, nofeet: true, name: S.phone ? (id === S.me ? '나 ' + len : '') : nameOf(pl) + ' ' + len, nameCol: id === S.me ? '#e63946' : '#222', nameSize: S.phone ? 16 : 32 });
   });
 }
 function hudWorm(c, S) {

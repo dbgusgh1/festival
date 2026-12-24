@@ -4,13 +4,14 @@
    - 배경음악(sounds/bgm/*.mp3)은 직접 합성한 곡(저작권 없음). 같은 곡을 이음매 없이 반복하고, 곡이 바뀔 때는 부드럽게 넘어간다.
    - 파일을 못 불러오면(앱스 스크립트 한 파일 버전 등) 조용히 건너뛴다. */
 const SND = (function () {
-  let ac = null, out = null, sfx = null, music = null, voice = null;
+  let ac = null, out = null, sfx = null, music = null, voice = null, dk = null;
   const buf = {}, wait = {};
   // 반복 길이(초): 곡 끝의 울림이 맨 앞에 이미 들어 있어 이 길이로 딱 맞춰 돌리면 이음매가 없다
   const BGM = {
     lobby: { src: 'sounds/bgm/lobby.mp3', loop: 17.142857, vol: 0.55 },
     action: { src: 'sounds/bgm/action.mp3', loop: 13.714286, vol: 0.5 },
     quiz: { src: 'sounds/bgm/quiz.mp3', loop: 16.551724, vol: 0.5 },
+    red: { src: 'sounds/bgm/red.mp3', loop: 16, vol: 0.42 },   // v4.9.2 무궁화: 장승 목소리가 잘 들리게 조금 작게
     finale: { src: 'sounds/bgm/finale.mp3', loop: 19.2, vol: 0.6 },
     fanfare: { src: 'sounds/bgm/fanfare.mp3', loop: 0, vol: 0.75 }
   };
@@ -24,7 +25,7 @@ const SND = (function () {
       out = ac.createDynamicsCompressor(); out.threshold.value = -10; out.ratio.value = 4; out.connect(ac.destination);   // 여러 소리가 겹쳐도 찢어지지 않게
       sfx = ac.createGain(); sfx.gain.value = 1; sfx.connect(out);
       voice = ac.createGain(); voice.gain.value = 1.4; voice.connect(out);
-      music = ac.createGain(); music.gain.value = on ? vol : 0; music.connect(out);
+      music = ac.createGain(); music.gain.value = on ? vol : 0; dk = ac.createGain(); music.connect(dk); dk.connect(out);
     } catch (e) { ac = null; }
     return ac;
   }
@@ -87,11 +88,13 @@ const SND = (function () {
     s.start(ac.currentTime + (when || 0)); clips.add(s); s.onended = () => clips.delete(s); return s;
   }
   function hush() { clips.forEach(s => { try { s.stop(); } catch (e) { } }); clips.clear(); }
+  // 배경음악만 잠깐 끊기/다시 켜기(무궁화: 장승이 돌아보면 뚝, 등을 돌리면 다시). 곡은 뒤에서 계속 흘러 박자가 어긋나지 않는다
+  function duck(v) { if (dk) dk.gain.setTargetAtTime(v, ac.currentTime, v ? 0.05 : 0.015); }
   function save() { try { localStorage.setItem('fest_bgm', JSON.stringify({ on, vol })); } catch (e) { } }
   function setOn(v) { on = !!v; save(); if (music) music.gain.setTargetAtTime(on ? vol : 0, ac.currentTime, 0.2); }
   function setVol(v) { vol = Math.max(0, Math.min(1, v)); save(); if (music && on) music.gain.setTargetAtTime(vol, ac.currentTime, 0.1); }
   return {
-    ctx, sfx: () => (ctx(), sfx), load, bgm, sting, clip, hush, unlock,
+    ctx, sfx: () => (ctx(), sfx), load, bgm, sting, clip, hush, unlock, duck,
     has: src => !!buf[src],
     dur: src => (buf[src] ? buf[src].duration : 0),
     locked: () => !ac || ac.state !== 'running',
