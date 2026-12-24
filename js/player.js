@@ -191,7 +191,7 @@ async function startPlayer(code) {
   actBtn.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); actN++; sendJoy(true); actBtn.classList.remove('pop'); void actBtn.offsetWidth; actBtn.classList.add('pop'); if (navigator.vibrate) navigator.vibrate(25); });
   app.append(actBtn);
   const quant = () => { const m = Math.hypot(jv.x, jv.y), A = actN ? { a: actN } : {}; if (m < 0.15) return Object.assign({ x: 0, y: 0 }, A); const a = Math.round(Math.atan2(jv.y, jv.x) / (Math.PI / 8)) * (Math.PI / 8), g = m < 0.45 ? 0.4 : m < 0.8 ? 0.7 : 1; return Object.assign({ x: +(Math.cos(a) * g).toFixed(2), y: +(Math.sin(a) * g).toFixed(2) }, A); };
-  const sendJoy = force => { const q = quant(); if (q.x === sent.x && q.y === sent.y && q.a === sent.a) return; const now = performance.now(); if (!force && now - sentAt < 50) return; sentAt = now; sent = q; Net.set(base + '/in/' + uid, q); };
+  const sendJoy = force => { if (OWN.on) return;   /* v5.1 폰 먼저 게임은 js/own.js가 자리와 함께 보낸다 */ const q = quant(); if (q.x === sent.x && q.y === sent.y && q.a === sent.a) return; const now = performance.now(); if (!force && now - sentAt < 50) return; sentAt = now; sent = q; Net.set(base + '/in/' + uid, q); };
   setInterval(() => sendJoy(true), 100);
 
   /* 이모션: 화면 가운데 내 캐릭터를 누르면 10가지 중 하나(바로 전과 다른 것)를 한다. 교실 화면의 내 캐릭터도 같이 움직인다 */
@@ -324,6 +324,7 @@ async function startPlayer(code) {
     const ptxt = P.scene === 'game' || P.scene === 'fly' ? (g ? g.icon + ' ' + g.place : '') : P.scene === 'end' ? '🏫 교실' : '', pk = ptxt + (P.lv || '') + P.scene;
     if (place.dataset.k !== pk) { place.dataset.k = pk; place.replaceChildren(ptxt, (P.scene === 'game' || P.scene === 'fly') && P.lv ? el('span', { class: 'lvb', style: 'background:' + LVCOL[P.lv], text: LVNAME[P.lv] }) : ''); }
     let B = '', U = '', cls = '';
+    OWN.frame(S, uid, jv, actN, q => { sent = { x: 9, y: 9 }; Net.set(base + '/in/' + uid, q); });
     const J = P.scene === 'game' ? JOYDEF[P.gid] : null, VW = VIEW[P.gid] || (J && J.view);   // v4.0 새 조이스틱 게임(js/joy.js)
     const view = P.scene === 'game' && VW && S.st && (P.ph !== 'intro' || P.gid === 'worm' || J); emoBox = null;
     const act = J && J.act && play && P.ph === 'play' && !P.paused ? J.act(P, st, uid) : null;

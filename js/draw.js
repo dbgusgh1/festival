@@ -420,7 +420,8 @@ function lerpTo(disp, id, x, y, k) {
   if (!d) d = disp[id] = { x, y, mv: 0, dir: 0, fx: x, fy: y, tx: x, ty: y, tc: now, iv: 90, buf: [] };
   d.fr = LERP.frame;
   let nx, ny;
-  if (LERP.ts != null && id !== LERP.me) {   // v4.3: 폰의 '나'는 늦추지 않는다(아래 else) — 범퍼카·얼음판처럼 미끄러지는 게임에서 내 조작이 0.2초 이상 늦게 보이던 랙을 줄임
+  if (LERP.own && id === LERP.me) { nx = LERP.own.x; ny = LERP.own.y; d.tx = x; d.ty = y; d.tc = now; }   // v5.1 내 캐릭터는 폰이 바로 움직인 자리 그대로(js/own.js)
+  else if (LERP.ts != null && id !== LERP.me) {   // v4.3: 폰의 '나'는 늦추지 않는다(아래 else) — 범퍼카·얼음판처럼 미끄러지는 게임에서 내 조작이 0.2초 이상 늦게 보이던 랙을 줄임
     // 폰(친구·게·방해꾼 같은 시간선): 받은 위치를 (보낸 시각, x, y)로 모아 두고, 0.2초 전 시각의 위치를 앞뒤 두 위치 사이에서 계산한다.
     // 와이파이로 도착이 들쭉날쭉해도, 새 위치가 올 때마다 멈칫하지 않고 일정한 속도로 움직인다
     const B = d.buf, last = B[B.length - 1];
@@ -1003,7 +1004,10 @@ function drawTerr(c, S, noBoard) {
   // 그리는 중인 선
   // 폰: 방금 차지한 칸(cp)은 새 땅 지도가 오기 전까지 팀 색으로 먼저 칠해 둔다(땅이 늦게 나타나지 않게)
   if (S.phone && st.cp && st.cp.length && ((S.grid && S.grid.v) || 0) < (st.gv || 0)) for (let k = 0; k < st.cp.length; k += 2) { const x = (st.cp[k] % GW) * C, y = ((st.cp[k] / GW) | 0) * C; if (!inView(x, y, 30)) continue; c.fillStyle = TEAM[st.cp[k + 1]].c; c.globalAlpha = 0.55; c.fillRect(x, y, C, C); c.globalAlpha = 1; }
-  const tr = st.tr || [];
+  let tr = st.tr || [];
+  if (S.ownTr && S.ownTr.length && st.p && st.p[S.me]) {   // v5.1 내가 방금 지나온 칸은 폰이 먼저 선으로 그린다
+    const g = S.grid || {}; if (S.gpV !== g.v) { S.gpV = g.v; S.gp = Sim.gridParse(g.s); } const tm = st.p[S.me][2]; tr = tr.slice(); S.ownTr.forEach(([q]) => { if (!S.gp || S.gp[q] !== tm) tr.push(q, tm); });
+  }
   for (let tm = 0; tm < 4; tm++) for (const [col, R0] of [['d', 12], ['c', 9]]) {   // 팀마다 한 번에 칠한다
     c.beginPath(); let any = false;
     for (let k = 0; k < tr.length; k += 2) { if (tr[k + 1] !== tm) continue; const x = (tr[k] % GW + 0.5) * C, y = (((tr[k] / GW) | 0) + 0.5) * C; if (!inView(x, y, 20)) continue; c.moveTo(x + R0, y); c.arc(x, y, R0, 0, 6.2832); any = true; }
@@ -1118,6 +1122,7 @@ function wormSync(S) {
     const path = [r.hx, r.hy]; for (let j = k + 1; j < n; j++) path.push(pts[2 * j], pts[2 * j + 1]);
     r.path = path;
   }
+  if (S.wOwn && S.me && ws[S.me] && !ws[S.me][1]) M[S.me] = Object.assign({ src: null, cum: [0], d: 0, t: now, iv: 130, at: now }, S.wOwn);   // v5.1 내 지렁이는 폰이 움직인 그대로
   return M;
 }
 function drawWorm(c, S) {
@@ -1126,7 +1131,7 @@ function drawWorm(c, S) {
   else c.drawImage(wormBack(), 0, 0);
   const ob = st.ob || [];
   for (let k = 0; k < ob.length; k += 3) {
-    if (ob[k] < 0 || !inView(ob[k], ob[k + 1], 30)) continue;
+    if (ob[k] < 0 || !inView(ob[k], ob[k + 1], 30)) continue; const ea = S.ate && S.ate[k]; if (ea && ea.x === ob[k] && ea.y === ob[k + 1] && performance.now() - ea.t < 1200) continue;
     const big = ob[k + 2], R = big ? 20 : 11, b = big ? Math.sin(t * 5 + k) * 3 : 0;
     if (big) { c.fillStyle = '#fff'; c.beginPath(); c.arc(ob[k], ob[k + 1] + b, R + 5, 0, 7); c.fill(); for (let n = 0; n < 6; n++) { c.fillStyle = `hsl(${n * 60} 90% 60%)`; c.beginPath(); c.moveTo(ob[k], ob[k + 1] + b); c.arc(ob[k], ob[k + 1] + b, R, n * 1.047 + t, (n + 1) * 1.047 + t); c.fill(); } c.lineWidth = 3; c.strokeStyle = INK; c.beginPath(); c.arc(ob[k], ob[k + 1] + b, R, 0, 7); c.stroke(); continue; }
     c.fillStyle = `hsl(${(k * 53) % 360} 90% 60%)`; c.beginPath(); c.arc(ob[k], ob[k + 1], R, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(ob[k] - 3, ob[k + 1] - 4, 3.5, 0, 7); c.fill();

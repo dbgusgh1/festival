@@ -25,6 +25,22 @@
     if (m > 1) { x /= m; y /= m; }
     return { x, y };
   }
+  /* v5.1 폰 먼저(js/own.js): 폰이 보낸 내 자리(q)를 교실 화면이 따라간다. 따라갔으면 true(조이스틱 계산은 건너뜀), 예전 폰·가상 참가자는 false.
+     sp = 가장 빠를 때 속도, can(x, y) = 갈 수 있는 자리인지. 너무 멀거나 막힌 자리면 받지 않고, 0.6초 넘게 안 맞으면 tp를 올려 폰을 교실 자리로 맞춘다 */
+  const tele = pl => { pl.tp = pl.tp == null ? (Math.random() * 36) | 0 : (pl.tp + 1) % 36; pl.fx = null; pl.bad = 0; pl.ft = 0; };
+  function follow(pl, i, dt, sp, can) {
+    const q = i && i.q; if (!Array.isArray(q) || q.length < 3) return false;
+    if (q[2] !== pl.tp) return true;   // 옛 자리(순간이동 전에 보낸 것)
+    const k = q.join(), x = q[0] / 10, y = q[1] / 10; pl.ft = (pl.ft || 0) + dt;
+    if (k !== pl.fk) {
+      const d = Math.hypot(x - pl.x, y - pl.y);
+      if (d <= sp * (0.4 + 1.3 * Math.min(3, pl.ft)) && can(x, y)) { pl.fx = x; pl.fy = y; pl.fa = q[3] / 100; pl.fv = Math.max(sp * 0.3, d / 0.12); pl.fk = k; pl.ft = 0; pl.bad = 0; }
+      else if ((pl.bad = (pl.bad || 0) + dt) > 0.6) { follow.fix = (follow.fix || 0) + 1; tele(pl); return true; }
+    }
+    if (pl.fx != null && q[3] == null) { const dx = pl.fx - pl.x, dy = pl.fy - pl.y, d = Math.hypot(dx, dy), m = pl.fv * dt; if (d <= m) { pl.x = pl.fx; pl.y = pl.fy; } else { pl.x += dx / d * m; pl.y += dy / d * m; } }
+    return true;
+  }
+  const mazeBlocked = (m, T, r, x, y) => { const w = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); if (tx < 0 || ty < 0 || ty >= m.th) return true; if (tx >= m.tw) return false; return m.t[ty * m.tw + tx] === 1; }; return w(x - r, y - r) || w(x + r, y - r) || w(x - r, y + r) || w(x + r, y + r); };
   /* 폰으로 보내는 상태 줄이기: 정수 목록을 36진수 글자 하나로(파이어베이스는 숫자 하나하나를 따로 다루므로 글자 하나가 훨씬 가볍다) */
   const packInts = a => a.map(n => (n | 0).toString(36)).join(',');
   const unpackInts = s => (typeof s === 'string' ? (s ? s.split(',').map(t => parseInt(t, 36)) : []) : s || []);
@@ -49,12 +65,12 @@
   // 폰에서 받은 상태를 그리기 코드가 쓰는 모양으로 되돌린다. prev: 바로 전에 받은 상태(바뀐 것만 온 사탕을 합칠 때)
   function unpackSt(v, prev) {
     if (!v || typeof v !== 'object') return v;
-    if (typeof v.ps === 'string') { const p = {}; v.ps.split(';').forEach(e => { if (!e) return; const k = e.lastIndexOf('|'), a = unpackInts(e.slice(k + 1)); p[e.slice(0, k)] = [a[0], a[1], a[2], a[3] / 10, a[4] / 10, a[5] / 10]; }); v.p = p; delete v.ps; }
+    if (typeof v.ps === 'string') { const p = {}; v.ps.split(';').forEach(e => { if (!e) return; const k = e.lastIndexOf('|'), a = unpackInts(e.slice(k + 1)); p[e.slice(0, k)] = [a[0], a[1], a[2], a[3] / 10, a[4] / 10, a[5] / 10, a[6]]; }); v.p = p; delete v.ps; }
     if (typeof v.cps === 'string') { const t = v.cps, cp = []; for (let k = 0; k + 3 < t.length; k += 4) cp.push(parseInt(t.slice(k + 1, k + 4), 36), +t[k]); v.cp = cp; delete v.cps; }
     if (typeof v.trs === 'string') { const t = v.trs, tr = []; for (let k = 0; k + 3 < t.length; k += 4) tr.push(parseInt(t.slice(k + 1, k + 4), 36), +t[k]); v.tr = tr; delete v.trs; }
     if (v.ws != null) {   // v4.9.2 지렁이 줄임 상태: '길이 상태 부활 몸길|…' + 가끔 오는 학생 순서(wk)
       if (v.wk == null && prev && prev.wk) v.wk = prev.wk;
-      if (v.wk) { const ids = v.wk.split(' '); v.w = {}; v.ws.split('|').forEach((e, k) => { if (!ids[k] || !e) return; const a = e.split(' '); v.w[ids[k]] = [+a[0], +a[1], unpackPath(a[3]), +a[2]]; }); } else v.w = (prev && prev.w) || {};
+      if (v.wk) { const ids = v.wk.split(' '); v.w = {}; v.ws.split('|').forEach((e, k) => { if (!ids[k] || !e) return; const a = e.split(' '); v.w[ids[k]] = [+a[0], +a[1], unpackPath(a[3]), +a[2], a[4] == null ? null : +a[4]]; }); } else v.w = (prev && prev.w) || {};
       delete v.ws; if (v.obp != null) { v.ob = unpackOrbs(v.obp); delete v.obp; }
     }
     if (v.w) {
@@ -388,6 +404,7 @@
       this.home(this.p[id]);
     }
     home(pl) {
+      tele(pl);
       if (pl.cp) { const j = this.T * 0.15; pl.x = pl.cp.x + (this.r() - 0.5) * j; pl.y = pl.cp.y + (this.r() - 0.5) * j; pl.safe = 1.5; return; }
       const [sx, sy] = this.m.start, j = this.T * 0.15;
       pl.x = (sx + 0.5) * this.T + (this.r() - 0.5) * j; pl.y = (sy + 0.5) * this.T + (this.r() - 0.5) * j; pl.safe = 1.5;
@@ -427,9 +444,11 @@
         if (pl.st !== 'run') continue;
         if (pl.safe > 0) pl.safe -= dt;
         const i = inp(inputs[id]);
-        const nx = pl.x + i.x * this.speed * dt, ny = pl.y + i.y * this.speed * dt;
-        if (!this.blocked(nx, pl.y)) pl.x = nx;
-        if (!this.blocked(pl.x, ny)) pl.y = ny;
+        if (!follow(pl, inputs[id], dt, this.speed, (x, y) => !mazeBlocked(this.m, this.T, this.rad * 0.9, x, y))) {
+          const nx = pl.x + i.x * this.speed * dt, ny = pl.y + i.y * this.speed * dt;
+          if (!this.blocked(nx, pl.y)) pl.x = nx;
+          if (!this.blocked(pl.x, ny)) pl.y = ny;
+        }
         for (let ci = pl.cpi + 1; ci < this.cps.length; ci++) if (pl.x >= (this.cps[ci] + 0.5) * this.T) {   // 체크포인트 통과: 지금 있는 칸 가운데를 부활 자리로
           pl.cpi = ci; pl.cp = { x: (Math.floor(pl.x / this.T) + 0.5) * this.T, y: (Math.floor(pl.y / this.T) + 0.5) * this.T }; this.ev.push({ t: 'cp', id, n: ci + 1, x: pl.x | 0, y: pl.y | 0 });
         }
@@ -446,7 +465,7 @@
     takeEvents() { const e = this.ev; this.ev = []; return e; }
     snap() {
       const o = {}, cr = [];
-      for (const id of this.pids) { const p = this.p[id]; o[id] = [p.x | 0, p.y | 0, p.st, p.rank, p.safe > 0 ? 1 : 0, p.cpi + 1]; }
+      for (const id of this.pids) { const p = this.p[id]; o[id] = [p.x | 0, p.y | 0, p.st, p.rank, p.safe > 0 ? 1 : 0, p.cpi + 1, p.tp]; }
       for (const cb of this.crabs) cr.push(+((cb.x + 0.5) * this.T).toFixed(0), +((cb.y + 0.5) * this.T).toFixed(0), cb.dx);
       return { p: o, cr, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
     }
@@ -559,6 +578,7 @@
       }
     }
     spawn(pl) {
+      tele(pl);
       pl.pc = null;   // 다시 태어나면 '이전 칸' 기록을 지운다
       const [bx, by] = this.map.bases[pl.tm];
       pl.x = (bx + 1 + this.r() * (BASE - 2)) * CELL; pl.y = (by + 1 + this.r() * (BASE - 2)) * CELL; pl.inv = Math.max(pl.inv, 1);
@@ -653,12 +673,14 @@
         const here = this.tile[((pl.y / CELL) | 0) * GW + ((pl.x / CELL) | 0)];
         const sp = 260 * (pl.bolt > 0 ? 1.45 : 1) * (pl.slow > 0 ? 0.5 : 1) * (here === 2 ? 0.55 : here === 3 ? 1.5 : 1);
         const nx = clamp(pl.x + i.x * sp * dt, 4, TW - 4), ny = clamp(pl.y + i.y * sp * dt, 4, TH - 4);
-        if (!this.solid(nx, pl.y)) pl.x = nx;
-        if (!this.solid(pl.x, ny)) pl.y = ny;
+        if (!follow(pl, inputs[pl.id], dt, 260 * (pl.bolt > 0 ? 1.45 : 1) * 1.5, (x, y) => x >= 3 && y >= 3 && x <= TW - 3 && y <= TH - 3 && !this.solid(x, y))) {
+          if (!this.solid(nx, pl.y)) pl.x = nx;
+          if (!this.solid(pl.x, ny)) pl.y = ny;
+        }
         let c = ((pl.y / CELL) | 0) * GW + ((pl.x / CELL) | 0); const c0 = c;
         if (pl.pcd <= 0) for (const [a, b] of this.map.portals) {
           const to = c === a ? b : c === b ? a : -1;
-          if (to >= 0) { pl.x = (to % GW + 0.5) * CELL; pl.y = (((to / GW) | 0) + 0.5) * CELL; pl.pcd = 1.6; this.ev.push({ t: 'warp', id: pl.id, x: pl.x | 0, y: pl.y | 0 }); c = to; break; }
+          if (to >= 0) { pl.x = (to % GW + 0.5) * CELL; pl.y = (((to / GW) | 0) + 0.5) * CELL; pl.pcd = 1.6; tele(pl); this.ev.push({ t: 'warp', id: pl.id, x: pl.x | 0, y: pl.y | 0 }); c = to; break; }
         }
         // 빠르게 또는 대각선으로 움직여 칸을 건너뛰면, 건너뛴 칸도 지나간 것으로 친다.
         // (대각선 틈이 있으면 둘러싼 안쪽 계산이 그 틈으로 새어 나가 동그라미 가운데가 안 채워졌다)
@@ -713,12 +735,12 @@
       delete s.tr; s.trs = t;
       let cp = ''; for (let k = 0; k < this.capBuf.length; k += 2) cp += this.capBuf[k + 1] + this.capBuf[k].toString(36).padStart(3, '0'); if (cp) s.cps = cp;
       // 친구들 상태도 글자 하나로: 아이디|x,y,팀,번개,방패,느려짐(0.1초 단위 정수);…
-      const ps = []; for (const id in s.p) { const a = s.p[id]; ps.push(id + '|' + packInts([a[0], a[1], a[2], Math.round(a[3] * 10), Math.round(a[4] * 10), Math.round(a[5] * 10)])); }
+      const ps = []; for (const id in s.p) { const a = s.p[id]; ps.push(id + '|' + packInts([a[0], a[1], a[2], Math.round(a[3] * 10), Math.round(a[4] * 10), Math.round(a[5] * 10), a[6]])); }
       delete s.p; s.ps = ps.join(';'); return s;
     }
     snap() {
       const o = {}, tr = [], hz = [];
-      for (const pl of this.list) o[pl.id] = [pl.x | 0, pl.y | 0, pl.tm, +pl.bolt.toFixed(1), +pl.shield.toFixed(1), +pl.slow.toFixed(1)];
+      for (const pl of this.list) o[pl.id] = [pl.x | 0, pl.y | 0, pl.tm, +pl.bolt.toFixed(1), +pl.shield.toFixed(1), +pl.slow.toFixed(1), pl.tp];
       for (let c = 0; c < GW * GH; c++) if (this.trail[c] >= 0) tr.push(c, this.list[this.trail[c]].tm);
       for (const h of this.haz) hz.push(h.x | 0, h.y | 0, h.vx > 0 ? 1 : -1);
       return { p: o, tr, hz, it: this.items.map(i => [i.c, i.k]), pc: this.percents(), lm: this.stars(), gv: this.gridVer, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
@@ -743,7 +765,7 @@
       this.lv = LV(opts.lv);
       this.dur = opts.dur || 90; this.collide = opts.collide !== false;
       this.r = rng(opts.seed || Date.now());
-      this.base = 8; this.gap = 13; this.lives = opts.lives == null ? 5 : opts.lives; this.speed = [0, 150, 175, 205][this.lv]; this.turn = 4.2;   // lives: 부활 가능 횟수
+      this.base = 8; this.gap = Worm.GAP; this.lives = opts.lives == null ? 5 : opts.lives; this.speed = Worm.SPEED[this.lv]; this.turn = Worm.TURN;   // lives: 부활 가능 횟수
       this.w = {}; this.pids = []; this.orbs = []; this.left = this.dur; this.ph = 'idle'; this.ev = [];
       this.mines = [];
       for (let k = 0; k < (this.collide ? [0, 0, 8, 16][this.lv] : 0); k++) this.mines.push({ x: 200 + this.r() * (MW - 400), y: 200 + this.r() * (MH - 400), r: 26 });
@@ -765,7 +787,7 @@
         for (const m of this.mines) d = Math.min(d, Math.hypot(m.x - x, m.y - y) * 1.5);
         if (d > bd) { bd = d; best = [x, y]; }
       }
-      w.x = best[0]; w.y = best[1]; w.a = w.ta = this.r() * Math.PI * 2; w.len = this.base; w.dead = 0;
+      w.x = best[0]; w.y = best[1]; w.a = w.ta = this.r() * Math.PI * 2; w.len = this.base; w.dead = 0; tele(w);
       w.pts = []; for (let k = 0; k < w.len; k++) w.pts.push({ x: w.x - Math.cos(w.a) * this.gap * k, y: w.y - Math.sin(w.a) * this.gap * k });
     }
     start() { this.ph = 'play'; }
@@ -785,11 +807,16 @@
         const w = this.w[id];
         if (w.out) continue;
         if (w.dead > 0) { w.dead -= dt; if (w.dead <= 0) { this.place(w); this.ev.push({ t: 'respawn', id }); } continue; }
-        const i = inp(inputs[id]);
+        const i = inp(inputs[id]), own = follow(w, inputs[id], dt, this.speed, (x, y) => x >= 11 && y >= 11 && x <= MW - 11 && y <= MH - 11) && w.fx != null && w.ft < 0.6;   // 0.6초 넘게 소식이 없으면 조이스틱 방향으로 스스로 간다
+        if (own) {   // 폰이 보낸 머리 자리 + 그 뒤로 흐른 만큼 앞
+          const tx = w.fx + Math.cos(w.fa) * this.speed * w.ft, ty = w.fy + Math.sin(w.fa) * this.speed * w.ft, k = Math.min(1, dt * 12); w.a = w.ta = w.fa;
+          w.x += Math.cos(w.a) * this.speed * dt; w.y += Math.sin(w.a) * this.speed * dt; w.x += (tx - w.x) * k; w.y += (ty - w.y) * k;
+        } else {
         if (i.x || i.y) w.ta = Math.atan2(i.y, i.x);   // 손을 떼면 마지막 방향 유지
         let d = w.ta - w.a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
         w.a += clamp(d, -this.turn * dt, this.turn * dt);
         w.x += Math.cos(w.a) * this.speed * dt; w.y += Math.sin(w.a) * this.speed * dt;
+        }
         if (w.x < 12 || w.x > MW - 12) { w.x = clamp(w.x, 12, MW - 12); w.a = w.ta = Math.PI - w.a; }
         if (w.y < 12 || w.y > MH - 12) { w.y = clamp(w.y, 12, MH - 12); w.a = w.ta = -w.a; }
         const h = w.pts[0];
@@ -853,7 +880,7 @@
         const w = this.w[id], pts = [], stp = Math.max(2, Math.ceil(w.pts.length / 28));
         for (let n = 0; n < w.pts.length; n += stp) pts.push(w.pts[n].x | 0, w.pts[n].y | 0);
         const tl = w.pts[w.pts.length - 1]; if (tl && (w.pts.length - 1) % stp) pts.push(tl.x | 0, tl.y | 0);
-        o.push([w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, w.life, packPath(pts)].join(' '));
+        o.push([w.len, w.out ? 2 : w.dead > 0 ? 1 : 0, w.life, packPath(pts), w.tp].join(' '));
       }
       const out = { ws: o.join('|'), ov: this.ov || 0, left: Math.max(0, +this.left.toFixed(1)), ph: this.ph };
       const full = !(this.netN % 24), n = (this.netN = (this.netN || 0) + 1);
@@ -866,7 +893,7 @@
       return out;
     }
   }
-  Worm.MW = MW; Worm.MH = MH; Worm.fat = wormFat;
+  Worm.SPEED = [0, 150, 175, 205]; Worm.TURN = 4.2; Worm.GAP = 13; Worm.SEG = SEG; Worm.MW = MW; Worm.MH = MH; Worm.fat = wormFat;
 
-  return { W, H, LV, rng, inp, rankBy, packInts, unpackInts, packPath, unpackPath, packOrbs, unpackOrbs, unpackSt, genMaze, MAZE_SIZE, mazeCps, OX, RedLight, Maze, terrMap, gridParse, Terr, Worm };
+  return { follow, tele, mazeBlocked, W, H, LV, rng, inp, rankBy, packInts, unpackInts, packPath, unpackPath, packOrbs, unpackOrbs, unpackSt, genMaze, MAZE_SIZE, mazeCps, OX, RedLight, Maze, terrMap, gridParse, Terr, Worm };
 });

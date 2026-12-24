@@ -16,6 +16,7 @@
     for (const id of ids) { const a = get(id); s += B36(a[0] / 2) + B36(a[1] / 2); for (let k = 2; k < 2 + extra; k++) s += C36(a[k]); }
     return s;
   }
+  const tpStr = g => g.pids.map(id => C36(g.p[id].tp || 0)).join('');   // v5.1 순간이동 번호(js/own.js). 위치 글자와 따로 두어 예전 폰도 깨지지 않는다
   function unpackPos(ix, s, extra) {
     const p = {}, w = 4 + extra; if (!ix || typeof s !== 'string') return p;
     for (let i = 0; i < ix.length; i++) {
@@ -59,7 +60,7 @@
     }
     add(id) {
       if (this.p[id]) return; const [x, y] = this.spot();
-      this.p[id] = { x, y, vx: 0, vy: 0, b: 0, cd: 0, nb: null, nbT: 0, boom: 0, hold: 0, stun: 0, pass: 0 };
+      this.p[id] = { x, y, vx: 0, vy: 0, b: 0, cd: 0, nb: null, nbT: 0, boom: 0, hold: 0, stun: 0, pass: 0 }; Sim.tele(this.p[id]);
       this.pids.push(id); this.ixV++;
     }
     keep(p) {   // 경기장 안, 바위 바깥
@@ -86,6 +87,7 @@
       for (const id of ids) {
         const p = this.p[id];
         if (p.stun > 0) { p.stun -= dt; p.vx *= 0.8; p.vy *= 0.8; }
+        else if (Sim.follow(p, inputs[id], dt, this.speed * this.hold, (x, y) => x > BA.x0 && y > BA.y0 && x < BA.x1 && y < BA.y1)) p.vx = p.vy = 0;   // v5.1 폰이 움직인 자리를 따라간다
         else {
           const i = inp(inputs[id]), sp = this.speed * (p.b ? this.hold : 1), k = Math.min(1, dt * 12);
           p.vx += (i.x * sp - p.vx) * k; p.vy += (i.y * sp - p.vy) * k;
@@ -141,7 +143,7 @@
     netSnap() {
       this.netN = (this.netN || 0) + 1;
       const o = { pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, (q.b ? 1 : 0) | (q.stun > 0 ? 2 : 0), q.boom]; }, 2),
-        left: Math.max(0, +this.left.toFixed(1)), fz: +clamp(1 - this.left / this.max, 0, 1).toFixed(2), round: this.round, rounds: this.rounds, sub: this.sub, nb: this.holders(), ph: this.ph, iv: this.ixV };
+        left: Math.max(0, +this.left.toFixed(1)), fz: +clamp(1 - this.left / this.max, 0, 1).toFixed(2), round: this.round, rounds: this.rounds, sub: this.sub, nb: this.holders(), ph: this.ph, iv: this.ixV, tq: tpStr(this) };
       if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); o.rk = this.rocks.map(r => [r.x, r.y, r.r]); }
       return o;
     }
@@ -275,7 +277,7 @@
     add(id) {
       if (this.p[id]) return;
       const x = BF.x0 + 60 + this.r() * (BF.x1 - BF.x0 - 120), y = BF.y1 - 40 - this.r() * 140;
-      this.p[id] = { x, y, vx: 0, vy: 0, orb: 0, stun: 0, hits: 0, throws: 0, lives: 3, out: 0, la: this.la0(id) | 0 };
+      this.p[id] = { x, y, vx: 0, vy: 0, orb: 0, stun: 0, hits: 0, throws: 0, lives: 3, out: 0, la: this.la0(id) | 0 }; Sim.tele(this.p[id]);
       this.pids.push(id); this.ixV++;
       if (this.ph === 'play') { this.hpMax += 3; this.hp += 3; }   // 중간에 들어오면 대왕도 조금 튼튼해진다
     }
@@ -305,6 +307,7 @@
         if (p.inv > 0) p.inv -= dt;   // 찌릿 뒤 1.5초는 또 맞지 않음(깜빡깜빡)
         if (p.stun > 0) { p.stun -= dt; p.vx = p.vy = 0; if (raw.a != null) p.la = raw.a; continue; }
         const i = inp(raw); p.vx = i.x * this.speed; p.vy = i.y * this.speed;
+        if (Sim.follow(p, raw, dt, this.speed, (x, y) => x >= BF.x0 && y >= BF.y0 - 1 && x <= BF.x1 && y <= BF.y1 + 1)) p.vx = p.vy = 0;
         p.x = clamp(p.x + p.vx * dt, BF.x0 + this.R, BF.x1 - this.R); p.y = clamp(p.y + p.vy * dt, BF.y0, BF.y1);
         if (!p.orb) for (let k = 0; k < this.orbs.length; k++) { const o = this.orbs[k]; if (Math.abs(o.x - p.x) < 34 && Math.abs(o.y - p.y) < 34) { this.orbs.splice(k, 1); this.orbV++; p.orb = 1; this.ev.push({ t: 'pick', id }); break; } }
         if (raw.a != null && raw.a !== p.la) { p.la = raw.a; if (p.orb) { p.orb = 0; p.throws++; this.shots.push({ x: p.x, y: p.y - 30, id }); this.ev.push({ t: 'throw', id, x: p.x | 0, y: p.y | 0 }); } }
@@ -362,7 +365,7 @@
     }
     netSnap() {
       this.netN = (this.netN || 0) + 1;
-      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), Math.min(35, q.hits), q.lives]; }, 3), iv: this.ixV }, this.common());
+      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), Math.min(35, q.hits), q.lives]; }, 3), iv: this.ixV, tq: tpStr(this) }, this.common());
       if (this.sentOb !== this.orbV || this.netN % 8 === 0) { this.sentOb = this.orbV; o.ob = packPos(this.orbs.map((_, k) => k), k => [this.orbs[k].x, this.orbs[k].y], 0); }
       if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); }
       return o;
@@ -390,7 +393,7 @@
     rndIn(m) { const b = this.box(); return [b.x0 + m + this.r() * (b.x1 - b.x0 - 2 * m), b.y0 + m + this.r() * (b.y1 - b.y0 - 2 * m)]; }
     add(id) {
       if (this.p[id]) return; const [x, y] = this.rndIn(40);
-      this.p[id] = { x, y, hp: 3, ghost: 0, stun: 0, inv: this.ph === 'play' ? 2 : 0, pts: 0, hits: 0, stars: 0 };
+      this.p[id] = { x, y, hp: 3, ghost: 0, stun: 0, inv: this.ph === 'play' ? 2 : 0, pts: 0, hits: 0, stars: 0 }; Sim.tele(this.p[id]);
       this.pids.push(id); this.ixV++;
     }
     start() { this.ph = 'play'; const n = this.starGoal(); for (let k = 0; k < n; k++) this.spawnStar(); }
@@ -437,7 +440,7 @@
       for (const id of this.pids) {
         const p = this.p[id]; if (p.inv > 0) p.inv -= dt;
         if (p.stun > 0) { p.stun -= dt; }
-        else { const i = inp(inputs[id]), sp = this.speed * (p.ghost ? 1.1 : 1); p.x += i.x * sp * dt; p.y += i.y * sp * dt; }
+        else { const i = inp(inputs[id]), sp = this.speed * (p.ghost ? 1.1 : 1); if (!Sim.follow(p, inputs[id], dt, this.speed * 1.1, (x, y) => x >= RC.x0 && y >= RC.y0 && x <= RC.x1 && y <= RC.y1)) { p.x += i.x * sp * dt; p.y += i.y * sp * dt; } }
         p.x = clamp(p.x, b.x0 + R, b.x1 - R); p.y = clamp(p.y, b.y0 + R, b.y1 - R);
         for (let k = this.stars.length - 1; k >= 0; k--) {
           const s = this.stars[k]; if (Math.abs(s.x - p.x) > 32 || Math.abs(s.y - p.y) > 32) continue;
@@ -484,7 +487,7 @@
     }
     netSnap() {
       this.netN = (this.netN || 0) + 1;
-      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), q.hp, clamp(this.score(q) + 10, 0, 35)]; }, 3), iv: this.ixV }, this.common());
+      const o = Object.assign({ pp: packPos(this.pids, id => { const q = this.p[id]; return [q.x, q.y, this.flags(q), q.hp, clamp(this.score(q) + 10, 0, 35)]; }, 3), iv: this.ixV, tq: tpStr(this) }, this.common());
       if (this.sentSt !== this.starV || this.netN % 8 === 0) { this.sentSt = this.starV; o.st = []; for (const s of this.stars) o.st.push(s.x, s.y, s.v); }
       if (this.sentIx !== this.ixV || this.netN % 16 === 0) { this.sentIx = this.ixV; o.ix = this.pids.join(','); }
       return o;
