@@ -1,9 +1,10 @@
-/* v4.8 ── 29 🏰 모둠 벽돌 깨기(벽돌 성). 실시간 모둠 대항: 모둠마다 판 하나, 판 아래를 모둠 인원수만큼 구역으로 나눠 구역마다 한 명이 막대를 맡는다.
+/* v4.8 ── 29 🏰 모둠 벽돌 깨기(벽돌 성). 실시간 모둠 대항: 모둠마다 판 하나, 모둠원마다 막대가 하나씩 있고, 누구나 왼쪽 끝부터 오른쪽 끝까지 움직인다.
    규칙·판정은 js/sim6.js `Sim6.Board`(교실 화면이 판정). 모둠은 조종판의 기존 모둠 설정(2~6모둠, players/tm)을 그대로 쓴다.
-   통신: 폰 → 교실 `ev` k:'pd', x: 0~255(내 구역 안 막대 자리, 0.08초에 한 번) · 교실 → 폰 `meta/bk/<판 번호>`(자기 모둠 판만, 0.1초에 한 번, Sim6 pack)
+   통신: 폰 → 교실 `ev` k:'pd', x: 0~255(판 왼쪽 끝~오른쪽 끝 막대 자리, 0.08초에 한 번) · 교실 → 폰 `meta/bk/<판 번호>`(자기 모둠 판만, 0.1초에 한 번, Sim6 pack)
    폰 화면은 `ASKX.brick`(위에서 본 2D 판 + 아래 밀기 칸), 교실 화면은 기울인 입체 판(2D 캔버스에 원근 계산). */
 var ASKX = window.ASKX = window.ASKX || {};
 const BRICK_ROWC = [['#ff6b6b', '#a52a2a'], ['#ff9f43', '#a85a12'], ['#ffd93d', '#a08400'], ['#6bdc7a', '#1f7d34'], ['#4dc9ff', '#116e9c'], ['#b79bff', '#5b3fb8']];
+const BRICK_ME = ['#ffd93d', '#5fe08a', '#5ecbff', '#ff9ad5', '#ffa04d', '#c3a6ff', '#ff7b7b', '#7ff0e0', '#d8f06a', '#ffffff'];   // 사람마다 막대 색(교실 화면 이름표와 같은 색)
 const brickBase = code => 'rooms/' + code + '/meta/bk';
 GAMEDEF.brick = {
   setup(ctx) {
@@ -71,7 +72,6 @@ GAMEDEF.brick = {
       // 막대 구역: 바닥 색 띠 + 경계 기둥
       const zg = c.createLinearGradient(0, pj(0, B.padY - 80)[1], 0, C[1]); zg.addColorStop(0, 'rgba(255,255,255,0)'); zg.addColorStop(1, TM.c + '55'); quad([pj(0, B.padY - 80), pj(B.W, B.padY - 80), C, Dq], zg);
       if (tmv.missAt && now - tmv.missAt < 500) { const k = tmv.missLane, a = 1 - (now - tmv.missAt) / 500; quad([pj(k * b.lane, B.padY - 80), pj((k + 1) * b.lane, B.padY - 80), pj((k + 1) * b.lane, B.H), pj(k * b.lane, B.H)], `rgba(255,70,70,${0.55 * a})`); }
-      for (let k = 1; k < b.n; k++) { const p = pj(k * b.lane, B.padY - 80), q = pj(k * b.lane, B.H), q2 = pj(k * b.lane, B.H, 26); const lg = c.createLinearGradient(0, p[1], 0, q[1]); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(255,255,255,.95)'); c.strokeStyle = lg; c.lineWidth = 3; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); c.strokeStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.moveTo(q[0], q[1]); c.lineTo(q2[0], q2[1]); c.stroke(); }
       // 벽돌(먼 줄부터): 윗면 + 앞면
       const zh = 12, flash = tmv.waveAt && now - tmv.waveAt < 500 ? 1 - (now - tmv.waveAt) / 500 : 0;
       for (let i = 0; i < b.bricks.length; i++) {
@@ -83,35 +83,35 @@ GAMEDEF.brick = {
       // 깨진 조각
       tmv.fx = tmv.fx.filter(f => now - f.t < 450); tmv.fx.forEach(f => { const k = (now - f.t) / 450; for (let j = 0; j < 5; j++) { const a = j * 1.26 + f.u, p = pj(f.u + Math.cos(a) * k * 26, f.v + Math.sin(a) * k * 26, zh + k * 30 * (1 - k) * 4); c.globalAlpha = 1 - k; c.fillStyle = f.c; c.fillRect(p[0] - 3, p[1] - 3, 6, 6); } c.globalAlpha = 1; txt(c, '+10', pj(f.u, f.v, 30 + k * 30)[0], pj(f.u, f.v, 30 + k * 30)[1], 16, `rgba(255,255,255,${1 - k})`); });
       // 막대
-      b.pads.forEach((px, k) => { const u0 = px - b.pw / 2, u1 = px + b.pw / 2, v0 = B.padY, v1 = B.padY + B.padH, z = 9; quad([pj(u0, v1, 0), pj(u1, v1, 0), pj(u1, v1, z), pj(u0, v1, z)], TM.d); quad([pj(u0 - 2, v0 - 2, z), pj(u1 + 2, v0 - 2, z), pj(u1 + 2, v1 + 2, z), pj(u0 - 2, v1 + 2, z)], TM.c + '66'); quad([pj(u0, v0, z), pj(u1, v0, z), pj(u1, v1, z), pj(u0, v1, z)], '#ffffff', TM.c, 3); });
+      b.pads.forEach((px, k) => { const u0 = px - b.pw / 2, u1 = px + b.pw / 2, v0 = B.padY, v1 = B.padY + B.padH, z = 9; quad([pj(u0, v1, 0), pj(u1, v1, 0), pj(u1, v1, z), pj(u0, v1, z)], TM.d); quad([pj(u0 - 2, v0 - 2, z), pj(u1 + 2, v0 - 2, z), pj(u1 + 2, v1 + 2, z), pj(u0 - 2, v1 + 2, z)], TM.c + '66'); quad([pj(u0, v0, z), pj(u1, v0, z), pj(u1, v1, z), pj(u0, v1, z)], BRICK_ME[k % 10], '#fff', 2); });
       // 공: 그림자 + 구슬
       b.balls.forEach(o => { if (!o.on) return; const sh = pj(o.x, o.y, 0), p = pj(o.x, o.y, 9), r = B.r * s * p[2] * 1.5; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.ellipse(sh[0], sh[1], r, r * 0.45, 0, 0, 7); c.fill(); const gr = c.createRadialGradient(p[0] - r * 0.3, p[1] - r * 0.35, r * 0.1, p[0], p[1], r); gr.addColorStop(0, '#fff'); gr.addColorStop(0.35, '#ffe58a'); gr.addColorStop(0.75, '#ffab1f'); gr.addColorStop(1, '#b96a00'); c.fillStyle = 'rgba(255,200,80,.28)'; c.beginPath(); c.arc(p[0], p[1], r * 1.7, 0, 7); c.fill(); c.fillStyle = gr; c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fill(); });
-      // 이름표(구역마다)
+      // 이름표(막대와 같은 색)
       const nw = B.W * s + 16, nx = cx - nw / 2, ny = baseY + 20; rr(c, nx, ny, nw, 30, 10, TM.d);
-      for (let k = 0; k < b.n; k++) { const who = tmv.ids.filter(id => g.of[id][1] === k), lw = (nw - 8) / b.n, lx = nx + 4 + k * lw; rr(c, lx + 2, ny + 4, lw - 4, 22, 7, 'rgba(8,11,36,.7)'); const nm = who.length ? ctx2name(S, who[0]) + (who.length > 1 ? '+' : '') : ''; txt(c, nm.slice(0, Math.max(1, Math.floor(lw / 15))), lx + lw / 2, ny + 16, 15, '#f3f5ff'); }
+      for (let k = 0; k < b.n; k++) { const who = tmv.ids.filter(id => g.of[id][1] === k), lw = (nw - 8) / b.n, lx = nx + 4 + k * lw; rr(c, lx + 2, ny + 4, lw - 4, 22, 7, BRICK_ME[k % 10]); const nm = who.length ? ctx2name(S, who[0]) + (who.length > 1 ? '+' : '') : ''; txt(c, nm.slice(0, Math.max(1, Math.floor(lw / 15))), lx + lw / 2, ny + 16, 15, '#141b52'); }
       if (tmv.waveAt && now - tmv.waveAt < 1200) pill(c, '새 벽돌! +100', cx, pj(B.W / 2, 150, 40)[1], 24, '#ffd400', '#1c1503');
     });
-    if (P.ph !== 'play') pill(c, '자기 구역의 막대로 공을 받아 벽돌을 깨요', 800, 150, 30, 'rgba(8,11,36,.85)', '#fff');
+    if (P.ph !== 'play') pill(c, '막대를 끝에서 끝까지 움직여 공을 받아요!', 800, 150, 30, 'rgba(8,11,36,.85)', '#fff');
   }
 };
 function ctx2name(S, id) { const p = S.players[id]; return p ? (p.n || p.name || '친구') : '친구'; }
 GAMES.brick.ready = true;
 
-/* ── 폰: 우리 모둠 판(위에서 본 모양) + 아래 밀기 칸. 화면 어디든 좌우로 밀면 내 막대가 내 구역 안에서 움직인다 ── */
+/* ── 폰: 우리 모둠 판(위에서 본 모양) + 아래 밀기 칸. 화면 어디든 좌우로 밀면 내 막대가 판 끝에서 끝까지 움직인다 ── */
 ASKX.brick = function (root, a, env) {
   let L = SOLO_LIVE[a.key];
   if (L && L.root === root && L.cv.isConnected) return;
   const B = Sim6.BRICK, me = a.of && a.of[env.me], ti = me ? me[0] : 0, lane = me ? me[1] : -1, n = (a.tn && a.tn[ti]) || 1, TM = TEAM[(a.tm && a.tm[ti]) || 0] || TEAM[0];
   const laneW = B.W / n, pw = Math.min(B.padMax, laneW * B.padFrac);
-  SOLO_LIVE = {}; L = SOLO_LIVE[a.key] = { root, u: 0.5, sent: -1, sentAt: 0, V: null, at: 0, prevOn: [] };
+  SOLO_LIVE = {}; L = SOLO_LIVE[a.key] = { root, u: lane >= 0 ? ((lane + 0.5) * laneW - pw / 2) / (B.W - pw) : 0.5, sent: -1, sentAt: 0, V: null, at: 0, prevOn: [] };
   document.body.classList.add('askfull'); root.className = 'ask full brick';
   const cv = el('canvas', { class: 'bkcv' }), c = cv.getContext('2d'); L.cv = cv;
   const eS = el('b'), eL = el('b'), eW = el('b');
   const bar = el('div', { class: 'bkbar', style: `border-color:${TM.c}` }, [el('span', { class: 'tm', style: `background:${TM.c}`, text: TM.s + ' ' + TM.n + '팀' }), el('span', {}, ['점수 ', eS]), el('span', {}, ['벽 ', eW]), el('span', {}, ['⏳ ', eL])]);
-  const knob = el('i'), slide = el('div', { class: 'bkslide' }, [el('span', { text: me ? '◀ 좌우로 밀어서 내 막대 움직이기 ▶' : '다음 판부터 함께해요 (구경 중)' }), knob]);
+  const knob = el('i'), slide = el('div', { class: 'bkslide' }, [el('span', { text: me ? '◀ 끝에서 끝까지! 좌우로 밀어요 ▶' : '다음 판부터 함께해요 (구경 중)' }), knob]);
   const over = el('div', { class: 'sover hidden' }, [el('div', { class: 'big', text: '⏰ 시간 끝!' }), el('div', { class: 'sub', text: '큰 화면에서 모둠 순위 발표' })]);
   root.replaceChildren(bar, el('div', { class: 'bkwrap' }, [cv, over]), slide);
-  const code = (QS.get('r') || '').trim(), unsub = Net.watch(brickBase(code) + '/' + ti, v => { const V = Sim6.unpack(v); if (!V) return; if (L.V) V.balls.forEach((o, k) => { const p = L.V.balls[k]; if (p && p.on && !o.on && lane >= 0 && Math.floor(p.x / laneW) === lane) { L.missAt = performance.now(); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } }); L.V = V; L.at = performance.now(); });
+  const code = (QS.get('r') || '').trim(), unsub = Net.watch(brickBase(code) + '/' + ti, v => { const V = Sim6.unpack(v); if (!V) return; if (L.V) V.balls.forEach((o, k) => { const p = L.V.balls[k]; if (p && p.on && !o.on) { L.missAt = performance.now(); if (navigator.vibrate) navigator.vibrate(40); } }); L.V = V; L.at = performance.now(); });
   let lock = false, shownLeft = a.dur, drag = null;
   const setU = clientX => { const r = slide.getBoundingClientRect(); L.u = Math.max(0, Math.min(1, (clientX - r.left - 30) / Math.max(1, r.width - 60))); };
   const down = e => { if (lock || !me) return; e.preventDefault(); drag = e.pointerId; setU(e.clientX); };
@@ -122,7 +122,7 @@ ASKX.brick = function (root, a, env) {
   (function loop(now) {
     if (!cv.isConnected) { unsub(); root.removeEventListener('pointerdown', down); root.removeEventListener('pointermove', move); root.removeEventListener('pointerup', up); root.removeEventListener('pointercancel', up); if (SOLO_LIVE[a.key] === L) delete SOLO_LIVE[a.key]; return; }
     last = now; const T = soloLeft(env, a), ended = T.closed || T.left <= 0; if (!T.paused) shownLeft = T.left; lock = T.paused || ended;
-    if (me && !lock) { const q = Math.round(L.u * 255); if (q !== L.sent && now - L.sentAt > 80) { L.sent = q; L.sentAt = now; env.send({ k: 'pd', x: q }); } }
+    if (me && !lock) { const q = Math.round(L.u * 255); if ((q !== L.sent && now - L.sentAt > 80) || (drag != null && now - L.sentAt > 2500)) { L.sent = q; L.sentAt = now; env.send({ k: 'pd', x: q }); } }
     const set = (e, v) => { v = String(v); if (e.textContent !== v) e.textContent = v; }, V = L.V;
     set(eS, V ? V.score : 0); set(eW, V ? V.wave : 1); set(eL, T.paused ? '멈춤' : mmss(shownLeft)); knob.style.left = `calc(30px + (100% - 60px) * ${L.u})`;
     over.classList.toggle('hidden', !ended);
@@ -132,12 +132,11 @@ ASKX.brick = function (root, a, env) {
       c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
       const s = Math.min((W - 12) / B.W, (H - 12) / B.H), ox = (W - B.W * s) / 2, oy = (H - B.H * s) / 2, X = u => ox + u * s, Y = v => oy + v * s;
       rr(c, X(0) - 4, Y(0) - 4, B.W * s + 8, B.H * s + 8, 10, '#141b52', TM.c, 4);
-      if (lane >= 0) { const g2 = c.createLinearGradient(0, Y(B.padY - 120), 0, Y(B.H)); g2.addColorStop(0, 'rgba(255,255,255,0)'); g2.addColorStop(1, L.missAt && now - L.missAt < 500 ? 'rgba(255,70,70,.6)' : TM.c + '88'); c.fillStyle = g2; c.fillRect(X(lane * laneW), Y(B.padY - 120), laneW * s, (B.H - B.padY + 120) * s); txt(c, '내 구역', X((lane + 0.5) * laneW), Y(B.H) - 9, Math.max(10, Math.min(14, laneW * s * 0.26)), '#fff'); }
-      c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 2; c.setLineDash([5, 4]); for (let k = 1; k < n; k++) { c.beginPath(); c.moveTo(X(k * laneW), Y(B.padY - 60)); c.lineTo(X(k * laneW), Y(B.H)); c.stroke(); } c.setLineDash([]);
+      if (lane >= 0) { const g2 = c.createLinearGradient(0, Y(B.padY - 120), 0, Y(B.H)); g2.addColorStop(0, 'rgba(255,255,255,0)'); g2.addColorStop(1, L.missAt && now - L.missAt < 500 ? 'rgba(255,70,70,.6)' : TM.c + '88'); c.fillStyle = g2; c.fillRect(X(0), Y(B.padY - 120), B.W * s, (B.H - B.padY + 120) * s); }
       if (V) {
         for (let i = 0; i < V.bricks.length; i++) { if (!V.bricks[i]) continue; const r = (i / B.cols) | 0, col = BRICK_ROWC[r]; rr(c, X(Sim6.bx(i % B.cols)), Y(Sim6.by(r)) + 3, B.bw * s, B.bh * s, 3, col[1]); rr(c, X(Sim6.bx(i % B.cols)), Y(Sim6.by(r)), B.bw * s, B.bh * s, 3, col[0]); }
-        const lo = k => k * laneW + pw / 2, hi = k => (k + 1) * laneW - pw / 2;
-        for (let k = 0; k < n; k++) { const u = k === lane ? L.u : (V.pads[k] || 0) / 255, px = lo(k) + (hi(k) - lo(k)) * u; rr(c, X(px - pw / 2), Y(B.padY) + 3, pw * s, B.padH * s, 4, TM.d); rr(c, X(px - pw / 2), Y(B.padY), pw * s, B.padH * s, 4, k === lane ? '#fff' : TM.c, k === lane ? TM.c : null, 2); }
+        const order = Array.from({ length: n }, (_, k) => k).filter(k => k !== lane); if (lane >= 0) order.push(lane);   // 내 막대를 맨 위에
+        for (const k of order) { const u = k === lane ? L.u : (V.pads[k] || 0) / 255, px = pw / 2 + (B.W - pw) * u; rr(c, X(px - pw / 2), Y(B.padY) + 3, pw * s, B.padH * s, 4, TM.d); rr(c, X(px - pw / 2), Y(B.padY), pw * s, B.padH * s, 4, BRICK_ME[k % 10], k === lane ? '#fff' : null, 3); if (k !== lane) { c.globalAlpha = 0.45; rr(c, X(px - pw / 2), Y(B.padY), pw * s, B.padH * s, 4, '#141b52'); c.globalAlpha = 1; } else txt(c, '▲ 나', X(px), Y(B.padY + B.padH) + 13, 15, '#fff'); }
         const age = Math.min(0.25, (now - L.at) / 1000) * (T.paused || ended ? 0 : 1);
         V.balls.forEach(o => { if (!o.on) return; let x = o.x + o.vx * age, y = o.y + o.vy * age; if (x < B.r) x = 2 * B.r - x; if (x > B.W - B.r) x = 2 * (B.W - B.r) - x; if (y < B.r) y = 2 * B.r - y; c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.arc(X(x) + 2, Y(y) + 3, B.r * s * 1.2, 0, 7); c.fill(); c.fillStyle = '#ffc93c'; c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(X(x), Y(y), B.r * s * 1.2, 0, 7); c.fill(); c.stroke(); });
       } else txt(c, '준비 중…', W / 2, H / 2, 22, '#fff');

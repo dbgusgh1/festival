@@ -1,5 +1,5 @@
 /* v4.8 ── 29 🏰 모둠 벽돌 깨기 규칙(판정). 화면 코드 없이 Node에서도 돈다(test/sim6.test.js).
-   모둠마다 판이 하나. 판 아래를 모둠 인원수만큼 똑같이 나눈 「구역」마다 그 학생의 막대가 하나씩 있고, 막대는 자기 구역 밖으로 못 나간다.
+   모둠마다 판이 하나. 판 아래를 모둠 인원수만큼 똑같이 나눈 「구역」마다 그 학생의 막대가 하나씩 있다. v5.0.4: 구역은 막대 크기와 처음 자리만 정하고, 막대는 누구나 판 왼쪽 끝부터 오른쪽 끝까지 움직인다(선생님 요청, 막대 크기는 그대로).
    공 여러 개가 동시에 돈다. 공을 놓치면 감점되고 3초 뒤 다시 나온다. 벽돌이 6개 아래로 남으면 보너스 + 새 벽돌(조금 빨라짐).
    판 좌표: 가로 0~W(240), 세로 0~H(540), 위가 0. 규칙 숫자는 BRICK · BRICK_LV 에 모여 있다. */
 (function (root, f) {
@@ -21,9 +21,9 @@
       this.bricks = new Array(BRICK.cols * BRICK.rows).fill(1); this.left = this.bricks.length;
       this.balls = []; for (let k = 0; k < this.cf.balls; k++) { this.balls.push({ x: 0, y: 0, vx: 0, vy: 0, on: 0, wait: 0.6 + k * 0.9 }); }
     }
-    /* 구역 i의 막대를 구역 안 0~1 자리로 옮긴다(구역 밖으로는 못 나감) */
-    setPad(i, u) { if (i < 0 || i >= this.n) return; u = Math.max(0, Math.min(1, +u || 0)); const lo = i * this.lane + this.pw / 2, hi = (i + 1) * this.lane - this.pw / 2; this.pads[i] = lo + (hi - lo) * u; }
-    padU(i) { const lo = i * this.lane + this.pw / 2, hi = (i + 1) * this.lane - this.pw / 2; return hi > lo ? (this.pads[i] - lo) / (hi - lo) : 0.5; }
+    /* 막대 i를 판 전체의 0(왼쪽 끝)~1(오른쪽 끝) 자리로 옮긴다 */
+    setPad(i, u) { if (i < 0 || i >= this.n) return; u = Math.max(0, Math.min(1, +u || 0)); const lo = this.pw / 2, hi = BRICK.W - this.pw / 2; this.pads[i] = lo + (hi - lo) * u; }
+    padU(i) { const lo = this.pw / 2, hi = BRICK.W - this.pw / 2; return hi > lo ? (this.pads[i] - lo) / (hi - lo) : 0.5; }
     launch(b) { const a = (this.r() - 0.5) * 1.2; b.x = BRICK.W * (0.25 + this.r() * 0.5); b.y = BRICK.padY - 130; b.vx = Math.sin(a) * this.speed; b.vy = -Math.cos(a) * this.speed; b.on = 1; }
     step(dt) {
       this.t += dt;
@@ -52,9 +52,9 @@
       }
       // 막대: 공이 내려오다가 막대 높이를 지날 때, 그 구역 막대에 닿았으면 튕긴다(가운데에서 먼 쪽일수록 비스듬히)
       if (b.vy > 0 && b.y + R >= BRICK.padY && b.y + R <= BRICK.padY + BRICK.padH + 6) {
-        const i = Math.max(0, Math.min(this.n - 1, Math.floor(b.x / this.lane)));
-        for (const k of [i, i - 1, i + 1]) {
-          if (k < 0 || k >= this.n) continue; const off = b.x - this.pads[k], half = this.pw / 2 + BRICK.tol;
+        let near = -1; for (let k = 0; k < this.n; k++) if (near < 0 || Math.abs(b.x - this.pads[k]) < Math.abs(b.x - this.pads[near])) near = k;   // 가장 가까운 막대가 받는다(막대가 겹칠 수 있다)
+        for (const k of [near]) {
+          const off = b.x - this.pads[k], half = this.pw / 2 + BRICK.tol;
           if (Math.abs(off) > half) continue;
           let a = Math.max(-1, Math.min(1, off / half)) * 0.95 + (this.r() - 0.5) * 0.3; if (Math.abs(a) < 0.14) a = a < 0 ? -0.14 : 0.14;   // 살짝 흔들어서 같은 줄만 오르내리지 않게
           const sp = this.speed; b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; b.y = BRICK.padY - R; this.ev.push({ t: 'pad', k }); break;
@@ -64,7 +64,7 @@
     }
     nextWave() { this.wave++; this.score += BRICK.clear; this.speed *= BRICK.speedUp; this.bricks.fill(1); this.left = this.bricks.length; this.ev.push({ t: 'wave' }); for (const b of this.balls) if (b.on) { const sp = Math.hypot(b.vx, b.vy) || 1; b.vx *= this.speed / sp; b.vy *= this.speed / sp; if (b.y < by(BRICK.rows) + 20) { b.y = by(BRICK.rows) + 20; b.vy = Math.abs(b.vy); } } }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
-    /* 자리를 비운 학생·가상 참가자의 막대: 자기 구역으로 떨어지는 공을 조금 늦게 따라간다. skill 0~1 */
+    /* 자리를 비운 학생·가상 참가자의 막대: 자기 처음 자리 둘레로 떨어지는 공을 조금 늦게 따라간다. skill 0~1 */
     auto(i, dt, skill) {
       let best = null; const lo = i * this.lane, hi = lo + this.lane;
       for (const b of this.balls) if (b.on && b.vy > 0 && b.x > lo - 12 && b.x < hi + 12 && (!best || b.y > best.y)) best = b;
