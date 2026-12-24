@@ -227,6 +227,17 @@ body.ox3 #pknob { width: 58px; height: 58px; margin: -29px 0 0 -29px; background
 #tpick .tpb.on { outline: 4px solid #2b2118; transform: scale(1.04); }
 #tpick .tpb:disabled { opacity: .55; }
 #tpick .tpb.on:disabled { opacity: 1; }
+#tpick.ice { background: #dff4ff; border-color: #3aa8e6; }
+/* 조종판: 모둠 편성 판 */
+.b.ice { background: #3aa8e6; color: #fff; }
+.tboard { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.tcol { border: 3px solid; border-radius: 14px; overflow: hidden; min-height: 92px; }
+.tcol.none { grid-column: 1 / -1; min-height: 0; border-style: dashed; }
+.tcol.can { cursor: pointer; box-shadow: 0 0 0 3px #ffd400; } .tcol.over { box-shadow: 0 0 0 4px #ff5a5f; }
+.tch { color: #fff; font-size: 16px; padding: 5px 8px; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.tcl { display: flex; flex-wrap: wrap; gap: 5px; padding: 7px; }
+.tchip { font: inherit; font-size: 15px; padding: 6px 9px; border: 2px solid #2b2118; border-radius: 10px; background: #fff; color: #2b2118; cursor: pointer; }
+.tchip.on { background: #ffd400; transform: scale(1.06); }
 /* 조종판: 참가자 목록 접기, 모둠 고르기 칸 */
 .plbox { margin-top: 8px; } .plbox summary { cursor: pointer; font-size: 16px; padding: 6px 0; }
 select.tm { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 10px; border: 2px solid #2b2118; color: #fff; background: #9aa3ad; }

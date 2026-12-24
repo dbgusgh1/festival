@@ -1236,8 +1236,41 @@ function drawTeamZones(c, S, ids, n, cx, span) {
       drawChar(c, px, py, s, S.players[id].c, { face: 'smile', team: tm, name: nameOf(S.players[id]), bob: Math.sin(t * 3 + k) * 3 });
     });
   });
+  if (S.pub.tsel && S.pub.tsel.lock) {   // 🧊 얼음: 서리가 끼고 얼음 띠가 뜬다
+    c.save(); c.globalAlpha = 0.28; rr(c, x0 - 8, top - 8, span + 16, bot - top + 16, 22, '#bfeaff'); c.restore();
+    for (let k = 0; k < 14; k++) txt(c, '❄', x0 + (k * 83 + 20) % span, top + 70 + (k * 137 + t * 14) % (bot - top - 90), 20 + k % 3 * 8, 'rgba(255,255,255,.85)');
+  }
   if (none.length) {
-    txt(c, `모둠 고르는 중 ${none.length}명`, x0, bot + 28, 24, '#7a4a12', 'left');
+    txt(c, S.pub.tsel && S.pub.tsel.lock ? `모둠 없음 ${none.length}명` : `모둠 고르는 중 ${none.length}명`, x0, bot + 28, 24, '#7a4a12', 'left');
     none.slice(0, 22).forEach((id, k) => drawChar(c, x0 + 230 + k * 44, bot + 50, 14, S.players[id].c, { face: 'shock', bob: -Math.abs(Math.sin(t * 6 + k)) * 6 }));
   }
+}
+
+/* ══════════ 모둠 순위(v5.0) ══════════
+   A = { t: 시작 시각, fin: 꼴찌부터 한 모둠씩 공개, rows: [{ tm, rank, v: 메달 수, m: [금,은,동], n: 인원 }] (1등부터) } */
+const AW_WAIT = 2500, AW_STEP = 2200;
+function awardShown(A, now) { const n = A.rows.length; return !A.fin ? n : Math.max(0, Math.min(n, Math.floor((now - A.t - AW_WAIT) / AW_STEP) + 1)); }
+function drawAward(c, S, A, now) {
+  const rows = A.rows || [], n = rows.length, k = awardShown(A, now), t = S.t;
+  c.fillStyle = 'rgba(20,14,40,.72)'; c.fillRect(0, 0, 1600, 900);
+  card(c, 130, 60, 1340, 800, 40, '#fff', 8, 12);
+  rr(c, 430, 28, 740, 80, 40, '#ff5a5f', INK, 6); txt(c, A.fin ? '🏆 모둠 순위 발표' : '📊 지금까지 모둠 순위', 800, 69, 44, '#fff');
+  txt(c, '게임마다 1·2·3등 안에 든 친구의 메달을 모았어요', 800, 142, 30, '#6b5a45');
+  if (!n) { txt(c, '아직 모둠이 없어요', 800, 450, 60, '#888'); return; }
+  const gap = 12, h = Math.min(124, (660 - gap * (n - 1)) / n), top = 176 + (660 - (h * n + gap * (n - 1))) / 2;
+  rows.forEach((r, i) => {
+    const y = top + i * (h + gap), T = TEAM[r.tm] || TEAM[0], open = i >= n - k, first = r.rank === 1;
+    if (!open) { rr(c, 170, y, 1260, h, 24, '#ece7de', '#cfc6b8', 4); txt(c, '?', 800 + (i === n - k - 1 ? Math.sin(t * 40) * 6 : 0), y + h / 2 + 2, h * 0.6, '#b3a894'); return; }
+    const age = A.fin ? Math.min(1, (now - A.t - AW_WAIT - (n - 1 - i) * AW_STEP) / 350) : 1, dx = (1 - easeOut(Math.max(0, age))) * 500;
+    c.save(); c.translate(dx, 0); c.globalAlpha = Math.max(0, age);
+    rr(c, 170, y, 1260, h, 24, T.c, first ? '#ffd400' : T.d, first ? 9 : 4);
+    txt(c, `${r.rank}등`, 250, y + h / 2 + 2, h * 0.5, '#fff', 'center', 'rgba(0,0,0,.35)');
+    txt(c, `${T.s} ${T.n}팀`, 345, y + h / 2 + 2, h * 0.42, '#fff', 'left', 'rgba(0,0,0,.35)');
+    const mates = Object.keys(S.players).filter(id => S.players[id] && S.players[id].c && S.players[id].tm === r.tm).slice(0, 8);
+    mates.forEach((id, q) => drawChar(c, 610 + q * 46, y + h * 0.56, Math.min(20, h * 0.19), S.players[id].c, { face: first ? 'laugh' : 'smile', cheer: first, hat: first && q === 0 ? 'crown' : null, bob: first ? -Math.abs(Math.sin(t * 6 + q)) * 8 : 0, nofeet: true }));
+    rr(c, 975, y + h * 0.17, 290, h * 0.66, 18, 'rgba(255,255,255,.92)');
+    ['🥇', '🥈', '🥉'].forEach((e, q) => { txt(c, e, 1008 + q * 94, y + h / 2 + 2, 34, '#222'); txt(c, String(r.m[q]), 1046 + q * 94, y + h / 2 + 2, 34, '#222'); });
+    txt(c, `${r.v}개`, 1405, y + h / 2 + 2, h * 0.5, '#fff', 'right', 'rgba(0,0,0,.35)');
+    c.restore();
+  });
 }

@@ -28,7 +28,7 @@ async function bootInner() {
       try { await (mode === 'login' ? Net.login(i, pw.value) : Net.signup(i, pw.value)); if (mode === 'signup') Net.set('users/' + Net.uid(), { id: i, t: Net.now() }); then(); } catch (e) { err.textContent = e.message; }
     };
     paint();
-    app.replaceChildren(el('div', { class: 'card' }, [title, id, pw, pw2, err, go, sw, navLink('처음으로', '?')]));
+    app.replaceChildren(el('div', { class: 'card' }, [title, el('div', { class: 'hint', text: QS.get('ctl') ? `방 ${QS.get('ctl')} 조종판이에요. 교실 화면(TV)을 연 것과 같은 아이디로 로그인하면 바로 열려요. 이 기기에서 한 번만 하면 돼요.` : '이 기기에서 한 번만 로그인하면 다음부터는 바로 열려요.' }), id, pw, pw2, err, go, sw, navLink('처음으로', '?')]));
   }
 
   function dashboard() {
@@ -38,7 +38,18 @@ async function bootInner() {
       for (let k = 0; k < 20; k++) { const code = String(1000 + ((Math.random() * 9000) | 0)); if (!(await Net.get('rooms/' + code + '/meta'))) { go('?host=' + code); return; } }
       err.textContent = '빈 방 번호를 찾지 못했어요. 다시 눌러 주세요.';
     };
+    // 조종판으로 가기(v5.0): 지금 열려 있는 내 방이 있으면 단추 하나로, 없으면 방 번호를 넣어서
+    const cIn = el('input', { type: 'text', inputmode: 'numeric', maxlength: 4, placeholder: '방 번호 4자리' }), cErr = el('div', { class: 'err' }), cNow = el('div');
+    cIn.addEventListener('input', () => (cErr.textContent = ''));
+    const toCtl = async v => {
+      if (!/^\d{4}$/.test(v)) { cErr.textContent = '교실 화면에 보이는 방 번호 4자리를 넣어 주세요.'; return; }
+      const m = await Net.get('rooms/' + v + '/meta'); if (!m) { cErr.textContent = '그 번호의 방이 없어요. 교실 컴퓨터에서 먼저 방을 열어 주세요.'; return; }
+      if (m.owner !== Net.uid()) { cErr.textContent = '다른 아이디로 연 방이에요. 교실 화면을 연 아이디로 로그인해 주세요.'; return; }
+      go('?ctl=' + v);
+    };
+    Net.get('teachers/' + Net.uid() + '/last').then(async v => { const m = v && await Net.get('rooms/' + v + '/meta'); if (m && m.owner === Net.uid() && Net.now() - (m.hb || 0) < 20000) cNow.replaceChildren(el('button', { class: 'b pri', text: `📱 지금 열린 방 ${v} 조종하기`, onclick: () => toCtl(String(v)) })); }).catch(() => {});
     app.replaceChildren(el('h2', { text: `${Net.teacher()} 선생님` }),
+      el('div', { class: 'cblk' }, [el('h3', { text: '폰·노트북에서 조종하기' }), el('div', { class: 'hint', text: '교실 컴퓨터에서 방을 연 다음, 이 기기를 조종판으로 써요.' }), cNow, el('div', { class: 'row' }, [cIn, el('button', { class: 'b', text: '조종판 열기', onclick: () => toCtl(cIn.value.trim()) })]), cErr]),
       el('div', { class: 'cblk' }, [el('h3', { text: '교실 컴퓨터에서' }), el('div', { class: 'hint', text: '방을 열면 이 창이 교실 화면이 돼요. F11로 전체 화면을 켜 주세요.' }), el('button', { class: 'b pri', text: '새 방 열기', onclick: open }), err]),
       el('div', { class: 'cblk' }, [el('h3', { text: '💣 팡팡팡 (폰끼리 따로 하기)' }), el('div', { class: 'hint', text: '수업에서는 교실 화면 지도에서 26번 「팡팡팡」을 고르세요(방 번호·QR로 30명 입장). 이 단추는 교실 화면 없이 폰끼리 하는 원본이에요(선생님 노트북으로 「30인 워프컵 → 교사 개설」).' }), el('a', { class: 'b', href: 'pang/', target: '_blank', text: '팡팡팡 따로 열기' })]),
       ed, el('button', { class: 'b link', text: '로그아웃', onclick: async () => { await Net.logout(); go('?'); } }));

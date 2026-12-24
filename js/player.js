@@ -93,9 +93,10 @@ async function startPlayer(code) {
   const drawTpick = ts => {   // 모둠 고르기: 누르면 그 모둠으로 들어가고, 마감 전까지는 다시 바꿀 수 있다
     const n = ts.n || 4, mine2 = me.tm, key = n + '|' + mine2 + '|' + (ts.cnt || []).join(',') + '|' + !!ts.lock;
     if (key === tpKey) return; tpKey = key;
-    tpick.replaceChildren(el('div', { class: 'tph', text: ts.lock ? '모둠이 정해졌어요' : mine2 != null && mine2 < n ? '내 모둠! 마감 전에는 바꿀 수 있어요' : '👥 내 모둠을 골라요' }),
+    tpick.classList.toggle('ice', !!ts.lock); const T = mine2 != null && mine2 < n ? TEAM[mine2] : null;
+    tpick.replaceChildren(el('div', { class: 'tph', text: ts.lock ? (T ? `🧊 얼음! 나는 ${T.s} ${T.n}팀` : '🧊 얼음! 선생님이 모둠을 정해 주실 거예요') : T ? `나는 ${T.s} ${T.n}팀! 얼음 전까지 바꿀 수 있어요` : '👥 내 모둠 색깔을 골라요' }),
       el('div', { class: 'tpg' }, Array.from({ length: n }, (_, k) => el('button', { class: 'tpb' + (mine2 === k ? ' on' : ''), style: `background:${TEAM[k].c};border-color:${TEAM[k].d}`, disabled: ts.lock || null,
-        text: `${TEAM[k].s} ${TEAM[k].n} · ${(ts.cnt || [])[k] || 0}명`, onclick: () => { me.tm = k; Net.set(mine + '/tm', k); tpKey = ''; } }))));
+        text: `${TEAM[k].s} ${TEAM[k].n} · ${(ts.cnt || [])[k] || 0}명`, onclick: () => { if (S.pub.tsel && S.pub.tsel.lock) return; me.tm = k; Net.set(mine + '/tm', k); tpKey = ''; } }))));
   };
   const pv = el('canvas', { id: 'pv' }), pask = el('div', { id: 'pask', class: 'hidden' }), big = el('div', { class: 'big' }), sub = el('div', { class: 'sub' }), msg = el('div', { id: 'pmsg' }, [big, sub]);
   const toast = el('div', { id: 'ptoast' }), knob = el('div', { id: 'pknob' }), jbase = el('div', { id: 'pbase' }, [knob]), joy = el('div', { id: 'pjoy' }, [el('div', { class: 'jhint', text: '화면 아무 곳이나 누르고 밀어요' })]);
@@ -405,6 +406,11 @@ async function startPlayer(code) {
       else if (J) { const a = J.status(P, st, uid) || []; B = a[0] || ''; U = a[1] || ''; cls = a[2] || ''; }
       else if (P.gid === 'worm') { const ws = st.w || {}, mw = ws[uid]; if (mw) { const lf = mw[3] != null ? mw[3] : 5; if (mw[1] === 2) { B = '탈락!'; U = '부활 5번을 다 썼어요 · 큰 화면에서 친구들을 응원해요'; cls = 'red'; } else if (mw[1]) { B = '흩어졌어요!'; U = `2초 뒤 다시 출발 · 남은 부활 ${lf}번`; } else if (P.ph === 'intro' || P.ph === 'count') { B = '빨간 동그라미가 내 지렁이!'; U = '오른쪽 위 작은 지도에서 내 위치를 확인해요'; } else { const rank = 1 + Object.keys(ws).filter(i => ws[i][0] > mw[0]).length; U = `길이 ${mw[0]} · ${rank}등 · ❤ 부활 ${lf}번 · 남은 ${Math.ceil(st.left || 0)}초`; } } }
       if (P.paused) { B = '잠깐 멈춤'; U = ''; }
+    }
+    if (P.award && (P.scene === 'map' || P.scene === 'end')) {   // 모둠 순위: 큰 화면에서 다 공개된 뒤에만 폰에 우리 모둠 등수를 보여 준다
+      const A = P.award, R = A.rows || [], r = R.find(o => o.tm === me.tm);
+      if (awardShown(A, Net.now()) < R.length) { B = '두구두구두구…'; U = '큰 화면에서 모둠 순위를 발표해요'; cls = ''; }
+      else if (r) { B = `${TEAM[r.tm].s} ${TEAM[r.tm].n}팀 ${r.rank}등!`; U = `🥇${r.m[0]} 🥈${r.m[1]} 🥉${r.m[2]} · 메달 ${r.v}개`; cls = r.rank === 1 ? 'green' : ''; }
     }
     if (big.textContent !== B) big.textContent = B; if (sub.textContent !== U) sub.textContent = U;
     msg.className = cls + (view && !B ? ' slim' : '');

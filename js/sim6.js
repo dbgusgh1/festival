@@ -112,5 +112,14 @@
     value(i) { return this.wins[i] * 100 + (this.rest > 0 ? 0 : Math.max(0, Math.min(99, Math.round(this.proj(i))))); }
     takeEvents() { const e = this.ev; this.ev = []; return e; }
   }
-  return { rng, BRICK, BRICK_LV, Board, unpack, teamPts, bx, by, TUG, Tug };
+  /* 모둠 순위용 메달: 결과에서 1·2·3등만 뽑는다. 개인전 → {id, rank}, 모둠전 → {tm, rank}.
+     0점·도착 못 함은 빼고, 모두가 똑같은 등수면(가려진 게 없으면) 아무도 적지 않는다. 반 전체 기록·추첨은 없음 */
+  function medalsOf(res) {
+    if (!res || res.practice || res.type === 'class' || res.type === 'lottery') return [];
+    if (res.type === 'snow') return ((res.kills || []).length ? res.kills : res.top || []).slice(0, 3).map((r, k) => ({ id: r.id, rank: k + 1 }));
+    const all = res.rows || [], rows = all.filter(r => r.rank >= 1 && r.rank <= 3 && r.v !== 0 && r.v !== '0개' && r.v !== '도착 못 함');
+    if (all.length > 1 && all.every(r => r.rank === all[0].rank)) return [];
+    return rows.map(r => (res.type === 'team' ? { tm: r.tm, rank: r.rank } : { id: r.id, rank: r.rank }));
+  }
+  return { medalsOf, rng, BRICK, BRICK_LV, Board, unpack, teamPts, bx, by, TUG, Tug };
 });

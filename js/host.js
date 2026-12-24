@@ -35,7 +35,7 @@ async function startHost(code) {
   const LVOF = o => (o.lv === 1 || o.lv === 3 ? o.lv : 2);
   let netIn = {}, scores = {}, stats = {}, gp = {}, sim = null, paused = false, qs = [], qi = -1, opts = {}, round = 0, rounds = 1;
   let prevPlace = null, flyT0 = 0, bots = {}, lastGv = 0, pubAcc = 0, timer = null, autoTimer = null, gridDirty = false, gridSent = 0;
-  let G = null, Gs = null, gtimers = [], evSeen = {}, store = {}, shared = {}, nTeams = 4, botAcc = 0, history = [];
+  let G = null, Gs = null, gtimers = [], evSeen = {}, store = {}, shared = {}, nTeams = 4, botAcc = 0, history = [], md = { p: {}, t: {} }, frz = {}, gpT = {};   // md: 1·2·3등 메달(p=학생, t=모둠전에서 모둠이 딴 것), frz: 얼음일 때 고정된 모둠
   const uid = Net.uid();
   const t0 = Net.now();
   let ctl = { update() { } };
@@ -43,8 +43,8 @@ async function startHost(code) {
   const old = { meta: await Net.get(base + '/meta') };
   if (old.meta && old.meta.owner === Net.uid()) { old.sc = await Net.get(base + '/sc'); old.pub = await Net.get(base + '/pub'); }
   if (old && old.meta && old.meta.owner !== Net.uid()) { app.replaceChildren(el('div', { class: 'card', text: '다른 선생님이 쓰고 있는 방 번호예요. 처음 화면에서 새 방을 열어 주세요.' })); return; }
-  if (old && old.meta) { scores = old.sc || {}; if (old.pub && old.pub.scene !== 'lobby') S.pub.scene = 'map'; S.pub.letter = (old.pub && old.pub.letter) || ''; }
-  else await Net.set(base + '/meta', { owner: Net.uid(), t: t0 });
+  if (old && old.meta) { scores = old.sc || {}; if (scores._md) { md = { p: scores._md.p || {}, t: Object.assign({}, scores._md.t) }; delete scores._md; } const ots = old.pub && old.pub.tsel; if (ots) { S.pub.tsel = ots; nTeams = ots.n || 4; } if (old.pub && old.pub.scene !== 'lobby') S.pub.scene = 'map'; S.pub.letter = (old.pub && old.pub.letter) || ''; }
+  else { await Net.set(base + '/meta', { owner: Net.uid(), t: t0 }); S.pub.tsel = { on: true, n: nTeams, lock: false, cnt: Array(nTeams).fill(0) }; }   // 새 방은 모둠 편성을 켠 채로 시작
   const setPub = patch => { Object.assign(S.pub, patch); S.pub.v++; Net.set(base + '/pub', S.pub); ctl.update(); };
   setPub({ bgm: { on: SND.on, v: Math.round(SND.vol * 10) } });
 
@@ -56,6 +56,7 @@ async function startHost(code) {
   qrMini.append(el('b', { text: '중간에 들어오기' }), qmImg, el('div', { class: 'qmcode', text: '방 ' + code }));
   if (window.QRCode) new QRCode(qmImg, { text: joinUrl, width: 118, height: 118 }); else qmImg.textContent = joinUrl.replace(/^https?:\/\//, '');
   // 학생 폰에 "교실 화면이 살아 있어요"를 2초마다 알린다(폰은 이게 끊기면 '연결이 늦어요'와 다시 연결 버튼을 보여 준다)
+  Net.set('teachers/' + Net.uid() + '/last', code);   // 선생님 폰 첫 화면의 '지금 열린 방 조종하기'
   hostTicker(2000, () => cv.isConnected, () => Net.set(base + '/meta/hb', Net.now()));
 
   const active = () => Object.keys(S.players).filter(id => S.players[id] && S.players[id].c);
@@ -70,10 +71,11 @@ async function startHost(code) {
     const o = S.players[old], me = S.players[nw];
     if (!o || o.bot || o.on !== false || !o.c) { Net.set(base + '/players/' + nw + '/claim', null); return; }
     const rec = Object.assign({}, o, { on: true });
-    for (const m of [scores, stats, gp, netIn, evSeen]) if (m && m[old] != null) { m[nw] = m[old]; delete m[old]; }
+    for (const m of [scores, stats, gp, gpT, md.p, netIn, evSeen]) if (m && m[old] != null) { m[nw] = m[old]; delete m[old]; }
     try { if (sim) renameIn(sim, old, nw, 0); if (Gs) renameIn(Gs, old, nw, 0); renameIn(S.disp, old, nw, 1); } catch (e) { console.warn('자리 옮기기', e); }
     S.players[nw] = rec; delete S.players[old];
     Net.set(base + '/players/' + old, null); Net.set(base + '/players/' + nw, rec);   // 예전 자리를 먼저 지워야 게임에 다시 끼어들지 않는다
+    if (md.p[nw]) saveMd(); if (old in frz) { frz[nw] = frz[old]; delete frz[old]; }
     Net.set(base + '/sc/' + nw, scores[nw] || 0); Net.set(base + '/sc/' + old, null);
     tell(nw, { k: 'msg', b: `${o.n}(으)로 다시 들어왔어요`, s: `점수 ${scores[nw] || 0}점 그대로`, c: 'green' });
     void me;
@@ -82,6 +84,12 @@ async function startHost(code) {
     S.players = v || {}; noteItems(S.players);
     if (S.pub.ban) for (const id in S.players) if (S.pub.ban[id]) { delete S.players[id]; Net.set(base + '/players/' + id, null); }   // 강퇴한 학생이 다시 들어오면 바로 지운다
     for (const id in S.players) if (S.players[id] && S.players[id].claim) claim(id, S.players[id].claim);
+    const ts = S.pub.tsel;
+    if (ts && ts.on && ts.lock) for (const id in S.players) {   // 🧊 얼음: 학생 폰이 바꾼 모둠은 되돌린다(선생님이 옮긴 것은 setTm이 frz에 적어 둔다)
+      const p = S.players[id]; if (!p || !p.c) continue; const tm = p.tm == null ? null : p.tm;
+      if (!(id in frz)) frz[id] = tm; else if (frz[id] !== tm) { p.tm = frz[id]; Net.set(base + '/players/' + id + '/tm', frz[id]); }
+    }
+    if (ts && ts.on && S.pub.scene !== 'lobby') active().forEach(teamOf);   // 여행 중에 늦게 온 친구는 인원이 적은 모둠으로
     setTimeout(tselPush, 0);
     for (const id in S.players) if (S.players[id].bot && !bots[id]) bots[id] = { x: 0, y: 0, t: 0 };
     if (sim && S.pub.scene === 'game' && sim.add) active().forEach(id => { if (S.pub.gid === 'terr') { if (!sim.p[id]) sim.add(id, teamOf(id) % Math.min(4, nTeams)); } else sim.add(id); });
@@ -113,7 +121,7 @@ async function startHost(code) {
     switch (m.t) {
       case 'target': setPub({ target: m.n || null, auto: null }); checkAuto(); break;
       case 'cancel': clearTimeout(autoTimer); setPub({ target: null, auto: null }); break;
-      case 'begin': clearTimeout(autoTimer); if (P.scene === 'lobby') setPub({ scene: 'map', auto: null, target: null }); break;
+      case 'begin': clearTimeout(autoTimer); if (P.scene === 'lobby' && P.tsel && P.tsel.on) active().forEach(teamOf); if (P.scene === 'lobby') setPub({ scene: 'map', auto: null, target: null }); break;
       case 'go': if (GAMES[m.gid] && GAMES[m.gid].ready && P.scene !== 'lobby' && P.scene !== 'fly') fly(m.gid, m.o || {}); break;
       case 'start': if (P.scene === 'game' && (P.ph === 'intro')) countdown(); break;
       case 'pause':
@@ -136,22 +144,30 @@ async function startHost(code) {
         break;
       case 'map': clearTimeout(timer); hush(); clearG(); sim = null; paused = false; setPub({ scene: 'map', ph: null, q: null, res: null, paused: false }); break;
       case 'finish': finish(); break;
+      case 'award': {   // 모둠 순위: m.off면 닫기, m.fin이면 꼴찌부터 한 모둠씩 공개, 아니면 바로 보여 주기
+        if (m.off) { setPub({ award: null }); break; }
+        if (P.scene === 'game' && P.ph === 'result') cmd({ t: 'map' });
+        if (P.scene !== 'map' && P.scene !== 'end') break;
+        setPub({ award: { t: Net.now(), fin: !!m.fin, rows: standings() } }); if (m.fin) SND.sting('fanfare'); break;
+      }
       case 'reset': {   // 처음 상태로(입장 화면): 점수·기록·다녀온 곳을 지운다. m.kick이면 학생도 모두 내보낸다(같은 QR로 다시 들어올 수 있음, 강퇴 목록은 그대로)
         clearTimeout(timer); clearTimeout(autoTimer); hush(); clearG(); sim = null; S.st = null; paused = false; FX.clear();
         const ids = Object.keys(S.players);
-        scores = {}; stats = {}; gp = {}; S.visited = {}; round = 0; qs = []; qi = -1;
+        scores = {}; stats = {}; gp = {}; gpT = {}; md = { p: {}, t: {} }; frz = {}; S.visited = {}; round = 0; qs = []; qi = -1;
         Net.set(base + '/sc', null); Net.set(base + '/st', null); Net.set(base + '/grid', null); S.grid = null;
         if (m.kick) { ids.forEach(id => Net.set(base + '/players/' + id, null)); bots = {}; netIn = {}; Net.set(base + '/in', null); }
         else ids.forEach(id => { if (!S.players[id].bot) tell(id, { k: 'msg', b: '처음부터 다시 시작해요!', s: '점수가 0점이 됐어요', c: 'green' }); });
-        setPub({ scene: 'lobby', gid: null, ph: null, q: null, res: null, ask: null, paused: false, target: null, auto: null, practice: false, tsel: null, letter: '', lv: null });
+        setPub({ scene: 'lobby', gid: null, ph: null, q: null, res: null, ask: null, paused: false, target: null, auto: null, practice: false, award: null, tsel: P.tsel && P.tsel.on ? Object.assign({}, P.tsel, { lock: false }) : null, letter: '', lv: null });
         break;
       }
       case 'teams': nTeams = Math.max(2, Math.min(6, +m.n || nTeams)); shuffleTeams(); tselPush(); break;
-      case 'team': if (S.players[m.pid]) Net.set(base + '/players/' + m.pid + '/tm', m.tm !== undefined ? (m.tm == null ? null : Math.max(0, Math.min(nTeams - 1, +m.tm))) : ((S.players[m.pid].tm || 0) + 1) % nTeams); break;
-      case 'tsel': {   // 모둠 편성 ON/OFF, 모둠 수(2~6), 학생 고르기 마감
+      case 'team': if (m.pids) { m.pids.forEach(id => { if (S.players[id]) setTm(id, m.tm == null ? null : Math.max(0, Math.min(nTeams - 1, +m.tm))); }); break; }
+        if (S.players[m.pid]) setTm(m.pid, m.tm !== undefined ? (m.tm == null ? null : Math.max(0, Math.min(nTeams - 1, +m.tm))) : ((S.players[m.pid].tm || 0) + 1) % nTeams); break;
+      case 'tfill': active().forEach(teamOf); tselPush(); break;   // 아직 모둠이 없는 친구만 인원이 적은 모둠으로
+      case 'tsel': {   // 모둠 편성 ON/OFF, 모둠 수(2~6), 🧊 얼음(lock: 학생은 못 바꾸고 선생님만 옮긴다)
         const n = Math.max(2, Math.min(6, +m.n || nTeams)); nTeams = n;
-        active().forEach(id => { const tm = S.players[id].tm; if (tm != null && tm >= n) Net.set(base + '/players/' + id + '/tm', null); });
-        if (m.on && m.lock) active().forEach(id => { if (S.players[id].tm == null || S.players[id].tm >= n) Net.set(base + '/players/' + id + '/tm', teamOf(id)); });
+        active().forEach(id => { const tm = S.players[id].tm; if (tm != null && tm >= n) setTm(id, null); });
+        const was = !!(P.tsel && P.tsel.on && P.tsel.lock); if (!(m.on && m.lock)) frz = {}; else if (!was) { frz = {}; active().forEach(id => (frz[id] = S.players[id].tm == null ? null : S.players[id].tm)); }
         setPub({ tsel: m.on ? { on: true, n, lock: !!m.lock, cnt: tselCount(n) } : null }); break;
       }
       case 'ban': { const ban = Object.assign({}, P.ban || {}); ban[m.pid] = 1; setPub({ ban }); Net.set(base + '/players/' + m.pid, null); delete bots[m.pid]; break; }
@@ -172,18 +188,35 @@ async function startHost(code) {
     setPub({ auto: Net.now() + 10000 });
     autoTimer = setTimeout(() => cmd({ t: 'begin' }), 10000);
   }
-  const teamOf = id => { const p = S.players[id]; if (p && p.tm != null) return p.tm; const n = Array(nTeams).fill(0); active().forEach(i => { const q = S.players[i]; if (q.tm != null && q.tm < nTeams) n[q.tm]++; }); const tm = n.indexOf(Math.min(...n)); Net.set(base + '/players/' + id + '/tm', tm); if (p) p.tm = tm; return tm; };
+  const teamOf = id => { const p = S.players[id]; if (p && p.tm != null) return p.tm; const n = Array(nTeams).fill(0); active().forEach(i => { const q = S.players[i]; if (q.tm != null && q.tm < nTeams) n[q.tm]++; }); const tm = n.indexOf(Math.min(...n)); if (p) setTm(id, tm); return tm; };
+  function setTm(id, tm) { if (S.players[id]) S.players[id].tm = tm; frz[id] = tm; Net.set(base + '/players/' + id + '/tm', tm); }   // 교실 화면(선생님·자동)이 모둠을 바꿀 때는 꼭 이걸로
   // 모둠별 인원 (학생 폰의 모둠 고르기 버튼에 보여 준다)
   const tselCount = n => { const a = Array(n).fill(0); active().forEach(id => { const tm = S.players[id].tm; if (tm != null && tm < n) a[tm]++; }); return a; };
   function tselPush() { const ts = S.pub.tsel; if (!ts || !ts.on) return; const cnt = tselCount(ts.n); if (JSON.stringify(cnt) !== JSON.stringify(ts.cnt) || ts.n !== nTeams) setPub({ tsel: Object.assign({}, ts, { n: nTeams, cnt }) }); }
-  function shuffleTeams() { const ids = active().sort(() => Math.random() - 0.5); ids.forEach((id, k) => { S.players[id].tm = k % nTeams; Net.set(base + '/players/' + id + '/tm', k % nTeams); }); }
+  function shuffleTeams() { const ids = active().sort(() => Math.random() - 0.5); ids.forEach((id, k) => setTm(id, k % nTeams)); }
+
+  /* ── 모둠 순위(v5.0): 게임마다 1·2·3등 안에 든 친구만 메달로 적고, 메달이 많은 모둠이 이긴다(같으면 금 → 은) ── */
+  function saveMd() { Net.set(base + '/sc/_md', md); }
+  function giveMedals(gid, res) {
+    if (opts.practice || S.pub.practice) return;
+    const L = Sim6.medalsOf(res); if (!L.length) return;
+    L.forEach(o => {
+      if (o.tm != null) { for (let k = 0; k < nTeams; k++) if (k === o.tm || (gid === 'terr' && k % 4 === o.tm)) { const a = md.t[k] = md.t[k] || [0, 0, 0]; a[o.rank - 1]++; } }
+      else if (S.players[o.id]) { const a = md.p[o.id] = md.p[o.id] || [0, 0, 0]; a[o.rank - 1]++; }
+    });
+    saveMd();
+  }
+  function standings() {
+    const T = {}; active().forEach(id => { const tm = S.players[id].tm; if (tm == null) return; const o = T[tm] = T[tm] || { tm, m: ((md.t[tm] || [0, 0, 0])).slice(), n: 0 }; o.n++; (md.p[id] || []).forEach((v, k) => (o.m[k] += v)); });
+    return Sim.rankBy(Object.values(T).map(o => Object.assign(o, { v: o.m[0] + o.m[1] + o.m[2] })), o => o.v * 1e6 + o.m[0] * 1e3 + o.m[1], true);
+  }
 
   /* ── 여행지로 이동 → 게임 준비 ── */
   function fly(gid, o) {
     if (o && (o.src === 'shared' || o.src === 'mix')) loadShared();
     clearTimeout(timer); clearG(); sim = null; S.st = null; paused = false; opts = o; flyT0 = S.t;
     FX.clear();
-    setPub({ scene: 'fly', gid, from: prevPlace, ph: null, q: null, res: null, ans: null, paused: false, practice: !!o.practice, lv: LVOF(o) });
+    setPub({ scene: 'fly', award: null, gid, from: prevPlace, ph: null, q: null, res: null, ans: null, paused: false, practice: !!o.practice, lv: LVOF(o) });
     timer = setTimeout(() => setup(gid), 3400);
   }
   const GKEYS = ['mole', 'beat', 'tq', 'tres', 'tqz', 'dist', 'ans', 'mem', 'memq', 'memans', 'zm', 'ten', 'sq', 'sres', 'mb', 'df', 'ask', 'can', 'canLabel', 'until', 'q', 'res', 'cnt', 'ex', 'fg', 'bb', 'sk', 'br', 'sg'];
@@ -268,7 +301,7 @@ async function startHost(code) {
     const gid = S.pub.gid, ids = active(); let res;
     if (G) { gtimers.forEach(clearTimeout); gtimers = []; res = G.end(ctx, Gs); if (S.priv && Object.keys(S.priv).length) ctx.priv({}); }
     else if (gid === 'ox') res = { type: 'solo', title: '체육 OX 서바이벌 순위', unit: '', rows: sim.ranking().filter(o => S.players[o.id]).map(o => ({ id: o.id, rank: o.rank, v: (o.p.alive ? '🙋 생존' : `😵 Q${o.p.elimQ} 탈락`) + ` · 정답 ${o.p.cor}/${o.p.ans}` + (o.p.used ? ` · 부활 ${o.p.used}` : '') })) };
-    else if (gid === 'red') res = { type: 'solo', title: '골인 횟수', unit: '번 골인', rows: Sim.rankBy(ids.map(id => ({ id, v: gp[id] || 0 })), o => o.v, true) };
+    else if (gid === 'red') res = { type: 'solo', title: '골인 횟수 (같으면 먼저 들어온 순)', unit: '번 골인', rows: Sim.rankBy(ids.map(id => ({ id, v: gp[id] || 0, gt: gpT[id] || 0 })), o => o.v * 1e7 - o.gt, true).map(o => ({ id: o.id, v: o.v, rank: o.rank })) };
     else if (gid === 'maze') { const p = sim.p; res = { type: 'solo', title: '보물 찾은 순서', unit: '초', rows: ids.filter(id => p[id] && p[id].st === 'fin').sort((a, b) => p[a].rank - p[b].rank).map(id => ({ id, v: p[id].time, rank: p[id].rank })), rest: ids.filter(id => !p[id] || p[id].st !== 'fin').length }; }
     else if (gid === 'terr') { res = { type: 'team', title: sim.map.landmarks.length ? '칠한 땅 % + 랜드마크 ★ (하나에 3점)' : '칠한 땅', rows: Sim.rankBy(sim.scores(), o => o.v, true).map(o => ({ tm: o.tm, rank: o.rank, v: o.v, label: o.star ? `${o.pc}% + ★${o.star} = ${o.v}점` : `${o.pc}%` })) }; }
     else if (gid === 'worm') res = { type: 'solo', title: '지렁이 길이', unit: '', rows: sim.ranking().map(o => ({ id: o.id, v: o.len, rank: o.rank })) };
@@ -277,7 +310,7 @@ async function startHost(code) {
     else if (res.type === 'team') ids.forEach(id => { const tm = S.players[id].tm, r = res.rows.find(o => o.tm === tm); if (r) tell(id, { k: 'res', rank: r.rank, v: r.label || r.v, unit: r.label ? '' : '%', team: tm }); });
     else if (res.type === 'class') ids.forEach(id => tell(id, { k: 'msg', b: res.big, s: '우리 반 기록', c: 'green' }));
     else if (res.type === 'lottery') ids.forEach(id => tell(id, res.ids.includes(id) ? { k: 'msg', b: '당첨!', s: '행운의 주인공', c: 'green' } : { k: 'msg', b: '아쉽지만 다음 기회에', s: '', c: '' }));
-    record(gid, res); S.visited[gid] = 1; FX.confetti(140);
+    giveMedals(gid, res); record(gid, res); S.visited[gid] = 1; FX.confetti(140);
     ids.forEach(id => stat(id, 'games'));
     if (res.type === 'solo') res.rows = res.rows.slice(0, 10);
     sim = null; paused = false; pushState(true);
@@ -292,7 +325,7 @@ async function startHost(code) {
   function finish() {
     clearTimeout(timer); clearG(); sim = null; FX.confetti(220);
     active().forEach(id => tell(id, { k: 'end', st: stats[id] || {}, sc: scores[id] || 0 }));
-    setPub({ scene: 'end', ph: null, res: null, q: null });
+    setPub({ scene: 'end', award: null, ph: null, res: null, q: null });
   }
 
   /* ── 시험용 가상 참가자의 조이스틱 ── */
@@ -360,7 +393,7 @@ async function startHost(code) {
     }
     const W3 = 2 / 3, WZ = 1600 / Sim.Worm.MW, pos = id => { const p = S.st && S.st.p && S.st.p[id]; return !p ? [800, 450] : gid === 'maze' ? [MAZE_BOX.x + p[0] * MAZE_BOX.s, MAZE_BOX.y + p[1] * MAZE_BOX.s] : [p[0], p[1]]; };
     (sim.takeEvents && gid !== 'ox' ? sim.takeEvents() : []).forEach(e => {
-      if (gid === 'red') { const [x, y] = pos(e.id); if (e.t === 'out') { stat(e.id, 'out'); tell(e.id, { k: 'out' }); sweep(1400, 160, 0.35); (S.shots = S.shots || []).push({ x, y, t: S.t }); FX.pop(x, y - 50, '찌릿!', '#e63946', 34); FX.shake(6); } else { gp[e.id] = (gp[e.id] || 0) + 1; stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(x, y, 10); FX.pop(x, y - 60, e.rank + '등!', '#27b56a', 40); } }
+      if (gid === 'red') { const [x, y] = pos(e.id); if (e.t === 'out') { stat(e.id, 'out'); tell(e.id, { k: 'out' }); sweep(1400, 160, 0.35); (S.shots = S.shots || []).push({ x, y, t: S.t }); FX.pop(x, y - 50, '찌릿!', '#e63946', 34); FX.shake(6); } else { gp[e.id] = (gp[e.id] || 0) + 1; gpT[e.id] = round * 1000 + e.rank; stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(x, y, 10); FX.pop(x, y - 60, e.rank + '등!', '#27b56a', 40); } }
       else if (gid === 'maze') { if (e.t === 'cp') { tell(e.id, { k: 'cp', n: e.n }); FX.pop(MAZE_BOX.x + e.x * MAZE_BOX.s, MAZE_BOX.y + e.y * MAZE_BOX.s - 20, '🚩' + e.n, '#27b56a', 26); beep(760, 0.08); } else if (e.t === 'crab') { stat(e.id, 'crab'); tell(e.id, { k: 'crab' }); FX.pop(e.x, e.y - 30, '집게!', '#e63946', 30); FX.burst(e.x, e.y, 10, ['#ff4d3d', '#fff']); beep(220, 0.15, 'square'); } else { stat(e.id, 'fin'); tell(e.id, { k: 'fin', rank: e.rank }); beep(880, 0.12); FX.stars(1560, sim.m.exit[1] * sim.T, 12); } }
       else if (gid === 'terr') {
         if (e.t === 'cut') { stat(e.id, 'cut'); tell(e.id, { k: 'cut', why: e.why }); FX.burst(...terrToScreen(e.x, e.y), 16, [TEAM[(sim.p[e.id] || {}).tm || 0].c, '#fff']); FX.pop(terrToScreen(e.x, e.y)[0], terrToScreen(e.x, e.y)[1] - 30, e.why === 'self' ? '앗, 내 선!' : e.why === 'haz' ? THEMES[S.pub.theme].haz + '!' : '싹둑!', '#e63946', 30); FX.shake(5); beep(160, 0.2, 'sawtooth'); }
@@ -485,7 +518,7 @@ async function startHost(code) {
   function frame(ms) {
     S.t = ms / 1000; const P = S.pub, t = S.t; LERP.frame++; LERP.ts = null;
     qrBox.style.display = P.scene === 'lobby' ? '' : 'none';
-    qrMini.style.display = P.scene !== 'lobby' && P.scene !== 'fly' && (P.scene === 'map' || P.qr) ? '' : 'none';
+    qrMini.style.display = P.scene !== 'lobby' && P.scene !== 'fly' && !P.award && (P.scene === 'map' || P.qr) ? '' : 'none';
     if (P.scene !== 'lobby' && ctlHelp.isConnected) ctlHelp.remove();
     const lk = SND.locked(); if (lk !== host.lk) { host.lk = lk; hsnd.style.display = lk ? '' : 'none'; }
     const bg = bgmFor(P); if (bg !== host.bg && !lk) { host.bg = bg; SND.bgm(bg); }   // 입장이 끝나면 안내는 저절로 닫힌다(⚙ 진행 서랍에도 같은 버튼이 있다)
@@ -496,7 +529,7 @@ async function startHost(code) {
     for (const k in JOYDEF) if (JOYDEF[k].off && !(P.scene === 'game' && P.gid === k)) JOYDEF[k].off();   // v4.4 자기 3D 화면을 가진 게임(눈싸움)은 다른 장면에서 숨긴다
     if (P.scene === 'lobby') {
       drawClassroom(c, S, null, 1010, 1040); const n = active().length;
-      txt(c, '우리 반 게임 페스티벌', 800, 150, 84, '#fff', 'center', '#1d4f3a'); txt(c, 'QR을 찍고 포춘쿠키를 깨뜨려 내 캐릭터를 뽑아요', 800, 250, 38, '#fff7c2');
+      txt(c, '우리 반 게임 페스티벌', 800, 150, 84, '#fff', 'center', '#1d4f3a'); const ice = P.tsel && P.tsel.on && P.tsel.lock; txt(c, ice ? '🧊 얼음! 이제 모둠을 바꿀 수 없어요' : 'QR을 찍고 포춘쿠키를 깨뜨려 내 캐릭터를 뽑아요', 800, 250, 38, ice ? '#bfeaff' : '#fff7c2');
       txt(c, `입장 ${n}명` + (P.target ? ` / 목표 ${P.target}명` : ''), 800, 315, 40, '#fff');
       if (P.auto) { const s = Math.max(0, Math.ceil((P.auto - Net.now()) / 1000)); rr(c, 500, 380, 600, 150, 30, '#ff5a5f', '#2b2118', 6); txt(c, `${s}초 뒤 출발!`, 800, 455, 80, '#fff'); if (s !== lastCount) { lastCount = s; beep(660, 0.08); } }
     } else if (P.scene === 'map') drawWorld(c, S, GAMES, prevPlace, null, 0);
@@ -514,8 +547,17 @@ async function startHost(code) {
       if (P.ph === 'intro') overlayIntro(P); else if (P.ph === 'count') overlayCount(P); else if (P.ph === 'result') overlayResult(P);
       if (P.paused) { c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, 0, 1600, 900); txt(c, '잠깐 멈춤', 800, 450, 140, '#fff'); }
     }
+    if (P.award && (P.scene === 'map' || P.scene === 'end')) overlayAward(P.award);
     c.restore(); FX.draw(c);
     requestAnimationFrame(frame);
+  }
+  // 모둠 순위 발표: 소리는 한 모둠이 공개될 때마다 한 번
+  let awK = -1, awT = 0;
+  function overlayAward(A) {
+    if (A.t !== awT) { awT = A.t; awK = -1; }
+    const k = awardShown(A, Net.now()), n = A.rows.length;
+    if (A.fin && k !== awK) { if (awK >= 0 && k > awK) { if (k >= n) { FX.confetti(260); SND.sting('fanfare'); } else { beep(440 + k * 90, 0.18, 'triangle'); FX.burst(800, 400, 30); } } awK = k; }
+    drawAward(c, S, A, Net.now());
   }
   function overlayIntro(P) {
     const g = GAMES[P.gid], t = S.t; c.fillStyle = 'rgba(20,14,40,.55)'; c.fillRect(0, 0, 1600, 900);
