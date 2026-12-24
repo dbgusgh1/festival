@@ -660,7 +660,8 @@ function mazeLayer(seed, size) {
   if (mazeCache[key]) return mazeCache[key];
   for (const k in mazeCache) delete mazeCache[k];   // 큰 그림이라 하나만 갖고 있는다
   const m = Sim.genMaze(seed, size[0], size[1], size[2] ? 0 : 0.12), T = 1600 / m.tw, cv = document.createElement('canvas'), W = 1600, H = Math.ceil(m.th * T); cv.width = W * MZK; cv.height = H * MZK;
-  const c = cv.getContext('2d'), r = Sim.rng(seed + 5), fx = [], TW = m.tw, TH = m.th; c.scale(MZK, MZK); c.lineJoin = c.lineCap = 'round';
+  // v5.0.2 willReadFrequently: 그래픽칩이 아니라 CPU로 그린다. 일부 태블릿에서 벽·나무가 통째로 빠지고 모래만 남던 문제(길 모양 오려내기가 안 풀림)를 막는다
+  const c = cv.getContext('2d', { willReadFrequently: true }), r = Sim.rng(seed + 5), fx = [], TW = m.tw, TH = m.th; c.scale(MZK, MZK); c.lineJoin = c.lineCap = 'round';
   const edge = (x, y) => x <= 0 || y <= 0 || x >= TW - 1 || y >= TH - 1, wall = (x, y) => x < 0 || y < 0 || x >= TW || y >= TH || !!m.t[y * TW + x], jung = (x, y) => wall(x, y) && !edge(x, y);
   const each = (f, fn) => { for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (f(x, y)) fn(x, y, x * T, y * T); }, open = (x, y) => !wall(x, y);
   // 1) 바다: 바깥 한 줄. 섬 쪽으로 갈수록 얕고 밝다
@@ -671,7 +672,7 @@ function mazeLayer(seed, size) {
   // 2) 모래길
   const sand = c.createLinearGradient(0, 0, W, H); sand.addColorStop(0, '#fbe9b4'); sand.addColorStop(0.5, '#f4d995'); sand.addColorStop(1, '#f8e2a6');
   c.fillStyle = sand; c.beginPath(); each(open, (x, y, X, Y) => c.rect(X - 0.6, Y - 0.6, T + 1.2, T + 1.2)); c.fill();
-  c.save(); c.clip();
+  c.save(); c.beginPath(); c.rect(T, T, W - 2 * T, H - 2 * T); c.clip();   // 섬 네모로만 오린다(길 모양으로 오리면 기기에 따라 안 풀렸다). 벽 자리로 넘친 무늬는 벽이 덮는다
   for (let k = 0; k < 220; k++) { c.fillStyle = k % 2 ? 'rgba(255,248,215,.35)' : 'rgba(206,158,82,.14)'; c.beginPath(); c.ellipse(r() * W, r() * H, T * (0.5 + r()), T * (0.25 + r() * 0.4), r() * 3, 0, 7); c.fill(); }
   c.fillStyle = 'rgba(160,112,48,.4)'; for (let k = 0; k < 5200; k++) { const z = 0.6 + r() * 1.1; c.fillRect(r() * W, r() * H, z, z); } c.fillStyle = 'rgba(255,255,240,.75)'; for (let k = 0; k < 2200; k++) c.fillRect(r() * W, r() * H, 1, 1);
   c.strokeStyle = 'rgba(178,130,62,.35)'; c.lineWidth = 1.1; for (let k = 0; k < 420; k++) { const x = r() * W, y = r() * H; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + T * 0.2, y - T * 0.09, x + T * 0.4, y); c.stroke(); }
@@ -692,7 +693,7 @@ function mazeLayer(seed, size) {
   const FH = T * 0.36, RR = T * 0.3;
   const cor = (x, y) => [!jung(x, y - 1) && !jung(x - 1, y) ? RR : 0, !jung(x, y - 1) && !jung(x + 1, y) ? RR : 0, !jung(x, y + 1) && !jung(x + 1, y) ? RR : 0, !jung(x, y + 1) && !jung(x - 1, y) ? RR : 0];
   const body = (dx, dy, g) => { c.beginPath(); each(jung, (x, y, X, Y) => mzTile(c, X + dx - g, Y + dy - g, T + 2 * g, T + 2 * g, cor(x, y))); };
-  c.save(); c.beginPath(); each(open, (x, y, X, Y) => c.rect(X - 0.5, Y - 0.5, T + 1, T + 1)); c.clip(); c.fillStyle = 'rgba(92,58,16,.20)'; body(T * 0.2, T * 0.26, 0); c.fill(); c.fillStyle = 'rgba(92,58,16,.24)'; body(T * 0.1, T * 0.13, 0); c.fill(); c.restore();
+  c.save(); c.beginPath(); c.rect(T, T, W - 2 * T, H - 2 * T); c.clip(); c.fillStyle = 'rgba(92,58,16,.20)'; body(T * 0.2, T * 0.26, 0); c.fill(); c.fillStyle = 'rgba(92,58,16,.24)'; body(T * 0.1, T * 0.13, 0); c.fill(); c.restore();
   c.fillStyle = '#5b3c20'; body(0, 0, 0.8); c.fill(); c.fillStyle = '#a3754a'; body(0, 0, -T * 0.02); c.fill();
   each((x, y) => jung(x, y) && !jung(x, y + 1), (x, y, X, Y) => {   // 앞면: 층이 진 바위 + 덩굴
     const y0 = Y + T - FH, l = jung(x - 1, y) ? 0 : RR * 0.55, w = T - l - (jung(x + 1, y) ? 0 : RR * 0.55); const g = c.createLinearGradient(0, y0, 0, Y + T); g.addColorStop(0, 'rgba(60,34,14,.55)'); g.addColorStop(0.45, 'rgba(255,214,150,.12)'); g.addColorStop(1, 'rgba(60,34,14,.42)'); c.fillStyle = g; c.fillRect(X + l * 0.5, y0, w + l * 0.5, FH - T * 0.02);
@@ -727,7 +728,22 @@ function mazeLayer(seed, size) {
   c.strokeStyle = '#5b2f0d'; c.lineWidth = z * 0.06; c.fillStyle = '#8f4f1d'; c.beginPath(); mzTile(c, ex - z * 0.5, ey - z * 0.55, z, z * 0.42, [z * 0.2, z * 0.2, 0, 0]); c.fill(); c.stroke();
   for (let k = 0; k < 16; k++) { c.fillStyle = k % 3 ? '#ffd23f' : '#fff09a'; c.strokeStyle = '#b57a06'; c.lineWidth = z * 0.025; c.beginPath(); c.ellipse(ex - z * 0.38 + r() * z * 0.76, ey - z * (0.05 + r() * 0.22), z * 0.09, z * 0.075, 0, 0, 7); c.fill(); c.stroke(); } for (const [u, q] of [[-0.2, '#ff4d6d'], [0.22, '#3fc1ff']]) { c.fillStyle = q; c.beginPath(); c.moveTo(ex + u * z, ey - z * 0.34); c.lineTo(ex + u * z + z * 0.09, ey - z * 0.23); c.lineTo(ex + u * z, ey - z * 0.1); c.lineTo(ex + u * z - z * 0.09, ey - z * 0.23); c.closePath(); c.fill(); }
   c.strokeStyle = '#5b2f0d'; c.lineWidth = z * 0.06; c.fillStyle = '#b96a2b'; c.beginPath(); mzTile(c, ex - z * 0.52, ey - z * 0.02, z * 1.04, z * 0.46, [0, 0, z * 0.08, z * 0.08]); c.fill(); c.stroke(); c.fillStyle = '#ffd23f'; for (const u of [-0.42, 0.28]) c.fillRect(ex + u * z, ey, z * 0.14, z * 0.42); c.beginPath(); c.arc(ex, ey + z * 0.14, z * 0.12, 0, 7); c.fill(); c.stroke();
-  return (mazeCache[key] = { cv, m, T, H, fx, chest: [ex, ey, z] });
+  const walls = []; each(jung, (x, y, X, Y) => walls.push([X + T / 2, Y + T * 0.42, x, y]));
+  return (mazeCache[key] = { cv, c, m, T, H, fx, walls, chest: [ex, ey, z], key, chk: 0, bad: 0 });
+}
+/* 그림이 멀쩡한지 가끔 본다: 벽 한가운데가 모래색·투명이면 벽이 빠진 것. 다시 그려 보고, 그래도 안 되면 벽을 매번 직접 그린다 */
+const mzTry = {};
+function mazeOk(L) {
+  const now = performance.now(); if (L.chk && now - L.chk < 2000) return !L.bad; const first = !L.chk; L.chk = now;
+  let miss = 0, n = 0; const step = Math.max(1, (L.walls.length / (first ? 24 : 8)) | 0);
+  try { for (let k = (Math.random() * step) | 0; k < L.walls.length; k += step) { const d = L.c.getImageData(L.walls[k][0] * MZK, L.walls[k][1] * MZK, 1, 1).data; n++; if (d[3] < 200 || (d[0] > 215 && d[1] > 185 && d[2] > 95 && d[2] < 215 && d[0] > d[1] + 6)) miss++; } } catch (e) { return !L.bad; }
+  if (n && miss / n > 0.5) { mzTry[L.key] = (mzTry[L.key] || 0) + 1; if (mzTry[L.key] <= 2) { delete mazeCache[L.key]; return null; } L.bad = 1; } else L.bad = 0;
+  return !L.bad;
+}
+function mazePlain(c, L) {   // 비상용: 보이는 벽만 간단한 모양으로 바로 그린다
+  const T = L.T; c.fillStyle = '#f4d995'; c.fillRect(T, T, 1600 - 2 * T, L.H - 2 * T);
+  for (const [cx, cy, x, y] of L.walls) { if (!inView(cx, cy, T)) continue; const X = x * T, Y = y * T; c.fillStyle = '#8a5f38'; c.fillRect(X, Y, T + 0.5, T + 0.5); c.fillStyle = '#3a9a45'; c.fillRect(X, Y - T * 0.06, T + 0.5, T * 0.8); c.fillStyle = '#5fbf50'; c.fillRect(X, Y - T * 0.06, T + 0.5, T * 0.14); }
+  const [ex, ey, z] = L.chest; txt(c, '🎁', ex, ey, z);
 }
 function mazeGlow() { return sprite('mzglow', 96, 96, (c, w) => { const g = c.createRadialGradient(48, 48, 0, 48, 48, 48); g.addColorStop(0, 'rgba(255,214,96,.75)'); g.addColorStop(0.4, 'rgba(255,170,50,.28)'); g.addColorStop(1, 'rgba(255,150,30,0)'); c.fillStyle = g; c.fillRect(0, 0, w, w); }); }
 function mazeFx(c, L, t) {   // 움직이는 것: 횃불 불꽃, 보물 반짝임
@@ -747,10 +763,11 @@ function drawCrab(c, x, y, s, dx, t) {
   c.restore();
 }
 function drawMaze(c, S) {
-  const L = mazeLayer(S.pub.seed, S.pub.mz), st = S.st || {}, t = S.t;
+  let L = mazeLayer(S.pub.seed, S.pub.mz), ok = mazeOk(L); if (ok === null) { L = mazeLayer(S.pub.seed, S.pub.mz); ok = mazeOk(L); if (ok === null) { L = mazeLayer(S.pub.seed, S.pub.mz); ok = mazeOk(L); } }
+  const st = S.st || {}, t = S.t;
   if (VIEWBOX) { const x0 = Math.max(0, VIEWBOX.x0 | 0), y0 = Math.max(0, VIEWBOX.y0 | 0), x1 = Math.min(1600, Math.ceil(VIEWBOX.x1)), y1 = Math.min(L.H, Math.ceil(VIEWBOX.y1)); if (x1 > x0 && y1 > y0) c.drawImage(L.cv, x0 * MZK, y0 * MZK, (x1 - x0) * MZK, (y1 - y0) * MZK, x0, y0, x1 - x0, y1 - y0); }
   else c.drawImage(L.cv, 0, 0, 1600, L.H);
-  mazeFx(c, L, t);
+  if (!ok) mazePlain(c, L); else mazeFx(c, L, t);
   const cr = st.cr || [];
   for (let k = 0; k < cr.length; k += 3) {
     if (!inView(cr[k], cr[k + 1], 60)) continue; const d = lerpTo(S.disp, 'crab' + k, cr[k], cr[k + 1], 0.4);
